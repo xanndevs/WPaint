@@ -289,6 +289,13 @@ public:
 
     Qt::MouseButton gestureButton() const override { return m_button; }
 
+    void keyPress(CanvasView* c, QKeyEvent* ev) override {
+        if (ev->key() == Qt::Key_Escape && m_button != Qt::NoButton) {
+            cancelGesture(c);
+            ev->accept();
+        }
+    }
+
     bool cancelGesture(CanvasView* c) override {
         if (m_button == Qt::NoButton) return false;
         m_button = Qt::NoButton;
@@ -492,9 +499,16 @@ public:
             c->weldFloating();
 
         if (c->hasSelection() && c->selection().contains(img) && !ctrl) {
-            if (!c->floatingActive())
-                c->liftSelection();
-            c->beginFloatDrag(ev->position());
+            if (c->floatingActive()) {
+                c->beginFloatDrag(ev->position());
+            } else {
+                // Do not cut the pixels out on a plain click: wait until the
+                // press actually moves into a drag. A click-and-release then
+                // leaves the selection (and the layer) exactly as it found it.
+                m_pressInsideSelection = true;
+                m_pressDragStarted = false;
+                m_pressWidget = ev->position();
+            }
         } else {
             if (c->floatingActive())
                 c->weldFloating();
@@ -503,11 +517,20 @@ public:
     }
 
     void mouseMove(CanvasView* c, QMouseEvent* ev) override {
-        if (ev->buttons() & Qt::LeftButton) {
+        if (!(ev->buttons() & Qt::LeftButton)) return;
+        if (c->isFloatDragging()) {
+            c->moveFloatDrag(ev->position());
+        } else if (m_pressInsideSelection) {
+            if (!m_pressDragStarted && ev->position() != m_pressWidget) {
+                m_pressDragStarted = true;
+                c->liftSelection();
+                if (c->floatingActive())
+                    c->beginFloatDrag(m_pressWidget);
+            }
             if (c->isFloatDragging())
                 c->moveFloatDrag(ev->position());
-            else
-                c->updateSelectionDrag(c->toImage(ev->position()));
+        } else {
+            c->updateSelectionDrag(c->toImage(ev->position()));
         }
     }
 
@@ -515,21 +538,31 @@ public:
         if (ev->button() != Qt::LeftButton) return;
         if (c->isFloatDragging()) {
             c->endFloatDrag();
-        } else {
+        } else if (!m_pressInsideSelection) {
             c->endSelectionDrag();
         }
+        m_pressInsideSelection = false;
+        m_pressDragStarted = false;
     }
 
     void keyPress(CanvasView* c, QKeyEvent* ev) override {
         if (ev->key() == Qt::Key_Escape) {
+            m_pressInsideSelection = false;
+            m_pressDragStarted = false;
             if (c->floatingActive())
                 c->cancelFloatingLift();
             else if (c->hasActiveObject())
                 c->clearActiveObject();
             else
                 c->clearSelection();
+            ev->accept();
         }
     }
+
+private:
+    bool m_pressInsideSelection = false;
+    bool m_pressDragStarted = false;
+    QPointF m_pressWidget;
 };
 
 // =====================================================================
@@ -564,6 +597,13 @@ public:
         c->clearSelection();
         if (sel.width() >= 2 && sel.height() >= 2)
             c->cropTo(sel);
+    }
+
+    void keyPress(CanvasView* c, QKeyEvent* ev) override {
+        if (ev->key() == Qt::Key_Escape) {
+            c->clearSelection();
+            ev->accept();
+        }
     }
 };
 
@@ -889,18 +929,19 @@ public:
         : QWidget(parent), m_tool(tool), m_canvas(canvas) {
         setObjectName("TextFormatBar");
         setAttribute(Qt::WA_DeleteOnClose);
+        const auto& t = Theme::tokens();
         auto* lay = new QHBoxLayout(this);
-        lay->setContentsMargins(4, 4, 4, 4);
-        lay->setSpacing(4);
+        lay->setContentsMargins(t.gap, t.gap, t.gap, t.gap);
+        lay->setSpacing(t.gap);
 
         m_fonts = new QFontComboBox(this);
-        m_fonts->setMaximumWidth(150);
+        m_fonts->setMaximumWidth(t.textFontComboW);
         lay->addWidget(m_fonts);
 
         m_size = new QSpinBox(this);
         m_size->setRange(6, 400);
-        m_size->setValue(24);
-        m_size->setMaximumWidth(54);
+        m_size->setValue(t.textDefaultPoint);
+        m_size->setMaximumWidth(t.textSizeSpinW);
         lay->addWidget(m_size);
 
         m_bold = makeToggle(QObject::tr("B"));
@@ -916,15 +957,15 @@ public:
         lay->addWidget(m_underline);
 
         m_color = new QPushButton(this);
-        m_color->setFixedSize(22, 22);
+        m_color->setFixedSize(t.textColorBtn, t.textColorBtn);
         m_color->setCursor(Qt::PointingHandCursor);
         lay->addWidget(m_color);
 
         auto* commit = new QPushButton(QObject::tr("OK"), this);
-        commit->setFixedWidth(46);
+        commit->setFixedWidth(t.textAbcBtnW);
         lay->addWidget(commit);
         auto* cancel = new QPushButton(QObject::tr("Cancel"), this);
-        cancel->setFixedWidth(60);
+        cancel->setFixedWidth(t.textCancelBtnW);
         lay->addWidget(cancel);
 
         connect(m_fonts, &QFontComboBox::currentFontChanged, this,
@@ -938,10 +979,12 @@ public:
             const QColor col = QColorDialog::getColor(currentColor(), this, tr("Text color"));
             if (col.isValid()) {
                 m_tool->m_textColor = col;
+                const auto& tk = Theme::tokens();
                 m_color->setStyleSheet(
-                    QStringLiteral("background:%1; border:1px solid %2; border-radius:4px;")
+                    QStringLiteral("background:%1; border:1px solid %2; border-radius:%3px;")
                         .arg(m_tool->m_textColor.name(),
-                             m_tool->m_textColor.lightness() > 128 ? "#666" : "#ccc"));
+                             tk.controlStrokeSecondary.name())
+                        .arg(tk.radiusSm));
                 applyFormat();
             }
         });
@@ -963,7 +1006,8 @@ private:
         auto* b = new QToolButton(this);
         b->setText(text);
         b->setCheckable(true);
-        b->setFixedSize(24, 24);
+        const int size = Theme::tokens().textToggleSize;
+        b->setFixedSize(size, size);
         b->setProperty("wpFlat", 1);
         return b;
     }
@@ -1002,19 +1046,21 @@ void TextTool::openOverlay(CanvasView* c, const QRect& boxImageRect) {
     const QRectF boxW = c->fromImage(QRectF(m_boxImage));
     const QRect boxWidget = boxW.toAlignedRect();
 
+    const auto& t = Theme::tokens();
     m_overlay = new QTextEdit(c);
     m_overlay->setFrameShape(QFrame::NoFrame);
     m_overlay->setObjectName("TextOverlay");
     m_overlay->setStyleSheet(
         QStringLiteral("QTextEdit#TextOverlay{background:transparent;"
-                       "border:1.5px dashed #6E6E6E;border-radius:0px;}"));
+                       "border:1.5px dashed %1;border-radius:0px;}")
+            .arg(t.textTertiary.name()));
     m_overlay->setAttribute(Qt::WA_TransparentForMouseEvents, false);
     m_overlay->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_overlay->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_overlay->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
     m_overlay->setPlaceholderText(QObject::tr("Text"));
     QFont f;
-    f.setPointSize(24);
+    f.setPointSize(t.textDefaultPoint);
     m_overlay->setFont(f);
     m_overlay->setTextColor(m_textColor);
     m_overlay->setGeometry(boxWidget);
@@ -1023,10 +1069,15 @@ void TextTool::openOverlay(CanvasView* c, const QRect& boxImageRect) {
 
     m_bar = new TextFormatBar(this, c, c);
     // position above the box inside the canvas widget's coordinate space
-    const QRect barGeo(0, 0, 460, 34);
-    const int barX = qBound(4, boxWidget.left(), c->width() - barGeo.width() - 4);
-    const int barY = boxWidget.top() - barGeo.height() - 6;
-    m_bar->setGeometry(barX, barY >= 4 ? barY : qMax(4, boxWidget.bottom() + 6),
+    const QRect barGeo(0, 0, t.textFormatBarW, t.textFormatBarH);
+    const int margin = t.gap;
+    const int gapY = t.pad;
+    const int barX = qBound(margin, boxWidget.left(),
+                            c->width() - barGeo.width() - margin);
+    const int barY = boxWidget.top() - barGeo.height() - gapY;
+    m_bar->setGeometry(barX,
+                       barY >= margin ? barY
+                                      : qMax(margin, boxWidget.bottom() + gapY),
                        barGeo.width(), barGeo.height());
     m_bar->show();
     m_bar->raise();

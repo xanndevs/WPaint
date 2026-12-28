@@ -17,7 +17,7 @@
 #include <QWheelEvent>
 
 namespace {
-constexpr int kPad = 20; // room for boundary handles
+
 constexpr qreal kMinZoom = 0.1;
 constexpr qreal kMaxZoom = 8.0;
 constexpr qreal kMinObjectDim = 2.0;
@@ -477,8 +477,8 @@ void CanvasView::zoomFit() {
     const QSize vp = m_scrollArea ? m_scrollArea->viewport()->size() : size();
     const QSize img = imageSize();
     if (img.isEmpty() || vp.isEmpty()) return;
-    const qreal z = qMin(qreal(vp.width() - 2 * kPad) / img.width(),
-                         qreal(vp.height() - 2 * kPad) / img.height());
+    const qreal z = qMin(qreal(vp.width() - 2 * Theme::tokens().canvasPad) / img.width(),
+                         qreal(vp.height() - 2 * Theme::tokens().canvasPad) / img.height());
     m_autoFit = true;
     m_zoom = snapZoom(qMax(kMinZoom, z));
     updateViewSize();
@@ -497,8 +497,8 @@ void CanvasView::updateViewSize() {
     // canvas margin allows, and the anchor visibly drifts. The margin
     // guarantees every point can reach every viewport pixel, which is also how
     // Photoshop behaves -- you can pan the canvas off-centre.
-    const int needW = qCeil(img.width() * m_zoom) + 2 * kPad + 2 * vp.width();
-    const int needH = qCeil(img.height() * m_zoom) + 2 * kPad + 2 * vp.height();
+    const int needW = qCeil(img.width() * m_zoom) + 2 * Theme::tokens().canvasPad + 2 * vp.width();
+    const int needH = qCeil(img.height() * m_zoom) + 2 * Theme::tokens().canvasPad + 2 * vp.height();
     const int w = qMax(needW, vp.width());
     const int h = qMax(needH, vp.height());
     setFixedSize(w, h);
@@ -627,6 +627,7 @@ QRectF CanvasView::selectionDragLive() const {
 
 void CanvasView::liftSelection() {
     if (!m_hasSelection || m_floatingActive) return;
+    if (!m_stack->isDrawable(activeLayerIndex())) return;
     QRect sel = selectionPixelRect();
     if (sel.isEmpty()) return;
     beginEditList({activeLayerIndex()});
@@ -864,6 +865,17 @@ int CanvasView::activeLayerIndex() const { return m_stack->activeIndex(); }
 
 void CanvasView::setActiveLayer(int i) { m_stack->setActiveIndex(i); }
 
+void CanvasView::runStructuralCommand(const QString& text, std::function<void()> mutate) {
+    if (m_layerCommandRunner) {
+        m_layerCommandRunner(text, std::move(mutate));
+        return;
+    }
+    const QList<Layer> before = m_stack->layers();
+    const int beforeActive = m_stack->activeIndex();
+    mutate();
+    m_undo->push(Commands::makeLayerList(m_stack, before, beforeActive, text));
+}
+
 // ------------------------------------------------------ canvas ops -------
 
 void CanvasView::cropTo(const QRectF& imageRect) {
@@ -874,19 +886,18 @@ void CanvasView::cropTo(const QRectF& imageRect) {
     if (m_floatingActive) weldFloating();
     clearSelection();
     if (r == QRect(QPoint(0, 0), imageSize())) return;
-    const QList<Layer> before = m_stack->layers();
-    const int beforeActive = m_stack->activeIndex();
-    QList<Layer> after;
-    for (int i = 0; i < m_stack->count(); ++i) {
-        Layer l = m_stack->layerAt(i);
-        // The background layer holds no pixels; its colour is reapplied across
-        // whatever the new canvas size is, so it rides along unchanged.
-        if (!l.isBackground)
-            l.image = l.image.copy(r);
-        after << l;
-    }
-    m_stack->replaceAll(after, m_stack->activeIndex());
-    m_undo->push(Commands::makeLayerList(m_stack, before, beforeActive, tr("Crop")));
+    runStructuralCommand(tr("Crop"), [this, r] {
+        QList<Layer> after;
+        for (int i = 0; i < m_stack->count(); ++i) {
+            Layer l = m_stack->layerAt(i);
+            // The background layer holds no pixels; its colour is reapplied across
+            // whatever the new canvas size is, so it rides along unchanged.
+            if (!l.isBackground)
+                l.image = l.image.copy(r);
+            after << l;
+        }
+        m_stack->replaceAll(after, m_stack->activeIndex());
+    });
 }
 
 void CanvasView::setCanvasSize(const QSize& size) {
@@ -894,66 +905,62 @@ void CanvasView::setCanvasSize(const QSize& size) {
     if (size == imageSize() || size.isEmpty()) return;
     if (m_floatingActive) weldFloating();
     clearSelection();
-    const QList<Layer> before = m_stack->layers();
-    const int beforeActive = m_stack->activeIndex();
-    m_stack->setSize(size);
-    m_undo->push(Commands::makeLayerList(m_stack, before, beforeActive, tr("Resize canvas")));
+    runStructuralCommand(tr("Resize canvas"), [this, size] { m_stack->setSize(size); });
 }
 
 void CanvasView::rotateCanvas(qreal degrees) {
     bakeActiveObject();
     if (m_floatingActive) weldFloating();
     clearSelection();
-    const QList<Layer> before = m_stack->layers();
-    const int beforeActive = m_stack->activeIndex();
-    QList<Layer> after;
-    for (int i = 0; i < m_stack->count(); ++i) {
-        Layer l = m_stack->layerAt(i);
-        if (!l.isBackground)
-            l.image = Draw::rotateImage(l.image, degrees);
-        after << l;
-    }
-    m_stack->replaceAll(after, m_stack->activeIndex());
-    m_undo->push(Commands::makeLayerList(m_stack, before, beforeActive, tr("Rotate canvas")));
+    runStructuralCommand(tr("Rotate canvas"), [this, degrees] {
+        QList<Layer> after;
+        for (int i = 0; i < m_stack->count(); ++i) {
+            Layer l = m_stack->layerAt(i);
+            if (!l.isBackground)
+                l.image = Draw::rotateImage(l.image, degrees);
+            after << l;
+        }
+        m_stack->replaceAll(after, m_stack->activeIndex());
+    });
 }
 
 void CanvasView::flipCanvas(Qt::Orientation orientation) {
     bakeActiveObject();
     if (m_floatingActive) weldFloating();
     clearSelection();
-    const QList<Layer> before = m_stack->layers();
-    const int beforeActive = m_stack->activeIndex();
-    QList<Layer> after;
-    for (int i = 0; i < m_stack->count(); ++i) {
-        Layer l = m_stack->layerAt(i);
-        if (!l.isBackground)
-            l.image = Draw::flipImage(l.image, orientation);
-        after << l;
-    }
-    m_stack->replaceAll(after, m_stack->activeIndex());
-    m_undo->push(Commands::makeLayerList(m_stack, before, beforeActive, tr("Flip horizontal")));
+    const QString label =
+        orientation == Qt::Horizontal ? tr("Flip horizontal") : tr("Flip vertical");
+    runStructuralCommand(label, [this, orientation] {
+        QList<Layer> after;
+        for (int i = 0; i < m_stack->count(); ++i) {
+            Layer l = m_stack->layerAt(i);
+            if (!l.isBackground)
+                l.image = Draw::flipImage(l.image, orientation);
+            after << l;
+        }
+        m_stack->replaceAll(after, m_stack->activeIndex());
+    });
 }
 
 void CanvasView::invertCanvas() {
     bakeActiveObject();
     if (m_floatingActive) weldFloating();
     clearSelection();
-    const QList<Layer> before = m_stack->layers();
-    const int beforeActive = m_stack->activeIndex();
-    QList<Layer> after;
-    for (int i = 0; i < m_stack->count(); ++i) {
-        Layer l = m_stack->layerAt(i);
-        if (l.isBackground) {
-            const QColor c = l.backgroundColor;
-            l.backgroundColor = QColor(255 - c.red(), 255 - c.green(), 255 - c.blue(),
-                                       c.alpha());
-        } else if (!l.isFolder) {
-            l.image = Draw::invertImage(l.image);
+    runStructuralCommand(tr("Invert colors"), [this] {
+        QList<Layer> after;
+        for (int i = 0; i < m_stack->count(); ++i) {
+            Layer l = m_stack->layerAt(i);
+            if (l.isBackground) {
+                const QColor c = l.backgroundColor;
+                l.backgroundColor = QColor(255 - c.red(), 255 - c.green(), 255 - c.blue(),
+                                           c.alpha());
+            } else if (!l.isFolder) {
+                l.image = Draw::invertImage(l.image);
+            }
+            after << l;
         }
-        after << l;
-    }
-    m_stack->replaceAll(after, m_stack->activeIndex());
-    m_undo->push(Commands::makeLayerList(m_stack, before, beforeActive, tr("Invert colors")));
+        m_stack->replaceAll(after, m_stack->activeIndex());
+    });
 }
 
 // Rotating/flipping/resizing a selection works on the floating selection, not
@@ -1275,13 +1282,20 @@ void CanvasView::keyPressEvent(QKeyEvent* ev) {
     QWidget::keyPressEvent(ev);
 }
 
-// Arrow keys nudge the live object, the floating selection or the marquee.
-// With Space held they instead extend a sketch stroke on the active layer.
+// Arrow keys nudge the live object, or move the selection. With a selection,
+// plain arrows move the selection together with its pixels; holding Space moves
+// only the marquee, leaving the content underneath in place. With no selection,
+// Space + arrows still extends a sketch stroke on the active layer.
 bool CanvasView::handleArrowKey(QKeyEvent* ev) {
     QPoint step;
     if (!arrowDelta(ev, step)) return false;
 
     if (m_spaceDown) {
+        if (m_hasSelection || m_floatingActive) {
+            moveSelectionBoxBy(step);
+            ev->accept();
+            return true;
+        }
         if (m_sketching)
             sketchTo(m_sketchLast + QPointF(step));
         else
@@ -1306,29 +1320,60 @@ bool CanvasView::nudgeBy(const QPoint& delta) {
         update();
         return true;
     }
-    if (m_floatingActive) {
-        // Match the drag clamp: keep at least one pixel of the floating
-        // selection overlapping the canvas.
-        const QSize img = imageSize();
-        QPointF pos = m_floatingPos + QPointF(delta);
-        pos.setX(qBound<qreal>(-m_floating.width() + 1, pos.x(), img.width()));
-        pos.setY(qBound<qreal>(-m_floating.height() + 1, pos.y(), img.height()));
-        if (pos == m_floatingPos) return false;
-        m_floatingPos = pos;
-        m_selection = QRectF(pos, QSizeF(m_floating.size()));
-        update();
-        return true;
-    }
+    if (m_floatingActive)
+        return moveFloatingBy(delta);
     if (m_hasSelection) {
-        const QRectF r =
-            (m_selection.translated(delta))
-                .intersected(QRectF(QPointF(0, 0), QSizeF(imageSize())));
-        if (r.isEmpty()) return false;
-        setSelection(r);
-        update();
-        return true;
+        // Moving with the pixels is the default: lift the marquee's content on
+        // the first arrow press, exactly as a mouse drag does, then move the
+        // floating object. The box-only path remains for Space + arrows and as
+        // a fallback when the active layer cannot hold pixels.
+        const QSize img = imageSize();
+        const QPointF target(
+            qBound<qreal>(-m_selection.width() + 1.0,
+                          m_selection.left() + delta.x(), img.width()),
+            qBound<qreal>(-m_selection.height() + 1.0,
+                          m_selection.top() + delta.y(), img.height()));
+        if (target == m_selection.topLeft()) return false;
+        liftSelection();
+        if (m_floatingActive) {
+            moveFloatingBy(delta);
+            return true;
+        }
+        return moveSelectionBoxBy(delta);
     }
     return false;
+}
+
+bool CanvasView::moveFloatingBy(const QPoint& delta) {
+    if (!m_floatingActive || m_floating.isNull()) return false;
+    // Match the drag clamp: keep at least one pixel of the floating selection
+    // overlapping the canvas.
+    const QSize img = imageSize();
+    QPointF pos = m_floatingPos + QPointF(delta);
+    pos.setX(qBound<qreal>(-m_floating.width() + 1, pos.x(), img.width()));
+    pos.setY(qBound<qreal>(-m_floating.height() + 1, pos.y(), img.height()));
+    if (pos == m_floatingPos) return false;
+    m_floatingPos = pos;
+    m_selection = QRectF(pos, QSizeF(m_floating.size()));
+    emit selectionChanged();
+    update();
+    return true;
+}
+
+bool CanvasView::moveSelectionBoxBy(const QPoint& delta) {
+    // A floating selection is content; moving only the marquee has to settle
+    // that content back onto the layer first so the box can travel on its own.
+    if (m_floatingActive)
+        weldFloating();
+    if (!m_hasSelection || m_selection.isEmpty()) return false;
+    const QSize img = imageSize();
+    const qreal maxX = qMax<qreal>(0.0, img.width() - m_selection.width());
+    const qreal maxY = qMax<qreal>(0.0, img.height() - m_selection.height());
+    const QPointF topLeft(qBound<qreal>(0.0, m_selection.left() + delta.x(), maxX),
+                          qBound<qreal>(0.0, m_selection.top() + delta.y(), maxY));
+    if (topLeft == m_selection.topLeft()) return false;
+    setSelection(QRectF(topLeft, m_selection.size()));
+    return true;
 }
 
 void CanvasView::sketchTo(const QPointF& imagePt) {
@@ -1482,22 +1527,21 @@ void CanvasView::applyBoundaryResize(const QRect& r) {
     if (m_floatingActive) weldFloating();
     clearSelection();
     const QSize newSize(r.width(), r.height());
-    const QList<Layer> before = m_stack->layers();
-    const int beforeActive = m_stack->activeIndex();
-    QList<Layer> after;
-    for (int i = 0; i < m_stack->count(); ++i) {
-        const Layer& src = m_stack->layerAt(i);
-        QImage out(newSize, QImage::Format_ARGB32_Premultiplied);
-        out.fill(Qt::transparent);
-        QPainter p(&out);
-        p.drawImage(-r.left(), -r.top(), src.image);
-        p.end();
-        Layer l = src;
-        l.image = out;
-        after << l;
-    }
-    m_stack->replaceAll(after, m_stack->activeIndex());
-    m_undo->push(Commands::makeLayerList(m_stack, before, beforeActive, tr("Resize canvas")));
+    runStructuralCommand(tr("Resize canvas"), [this, r, newSize] {
+        QList<Layer> after;
+        for (int i = 0; i < m_stack->count(); ++i) {
+            const Layer& src = m_stack->layerAt(i);
+            QImage out(newSize, QImage::Format_ARGB32_Premultiplied);
+            out.fill(Qt::transparent);
+            QPainter p(&out);
+            p.drawImage(-r.left(), -r.top(), src.image);
+            p.end();
+            Layer l = src;
+            l.image = out;
+            after << l;
+        }
+        m_stack->replaceAll(after, m_stack->activeIndex());
+    });
 }
 
 // ------------------------------------------------------------ painting ---
@@ -1540,7 +1584,8 @@ void CanvasView::drawWorkspace(QPainter& p) {
     p.setRenderHint(QPainter::SmoothPixmapTransform, smooth);
     for (int i = m_stack->count() - 1; i >= 0; --i) {
         const Layer& l = m_stack->layerAt(i);
-        if (!l.visible || l.isBackground || l.image.isNull()) continue;
+        if (!m_stack->isEffectivelyVisible(i) || l.isBackground || l.image.isNull())
+            continue;
         p.drawImage(QPointF(0, 0), l.image);
     }
     if (m_floatingActive)

@@ -8,6 +8,7 @@
 #include <QImage>
 #include <QList>
 #include <QRectF>
+#include <functional>
 #include <QTimer>
 #include <QWidget>
 
@@ -144,6 +145,13 @@ public:
     QImage copySelection() const;
 
     // ---- whole-image ops ----
+    // Structural commands are pushed onto the shell's undo stack through
+    // MainWindow::runLayerCommand; standalone CanvasView instances fall back to
+    // doing the same snapshot/push themselves.
+    using LayerCommandRunner = std::function<void(const QString&, std::function<void()>)>;
+    void setLayerCommandRunner(LayerCommandRunner runner) {
+        m_layerCommandRunner = std::move(runner);
+    }
     void cropTo(const QRectF& imageRect);
     void setCanvasSize(const QSize& size);
     // Grows the canvas to at least `minimum`, from the bottom-right corner, with
@@ -228,6 +236,8 @@ private:
     void endPan();
     bool handleArrowKey(QKeyEvent* ev);
     bool nudgeBy(const QPoint& delta);
+    bool moveFloatingBy(const QPoint& delta);
+    bool moveSelectionBoxBy(const QPoint& delta);
     void sketchTo(const QPointF& imagePt);
     void endSketch();
     void drawWorkspace(QPainter& p);
@@ -244,6 +254,7 @@ private:
     void updateBoundaryResize(const QPointF& widget);
     void finishBoundaryResize();
     void applyBoundaryResize(const QRect& imageRect);
+    void runStructuralCommand(const QString& text, std::function<void()> mutate);
     void eraseRegion(int layer, const QRect& rect);
     QPointF mapObjectPoint(const QRectF& fromR, const QRectF& toR,
                            const QPointF& p) const;
@@ -266,6 +277,7 @@ private:
     QScrollArea* m_scrollArea = nullptr;
     Tool* m_tool = nullptr;
     ShapeTool* m_shapeTool = nullptr;
+    LayerCommandRunner m_layerCommandRunner;
 
     qreal m_zoom = 1.0;
     bool m_autoFit = true;
@@ -330,8 +342,9 @@ private:
     QTimer m_antsTimer;
 
     // Keyboard: Space + arrows is an Etch-A-Sketch cursor that extends one
-    // edit session for as long as Space is held. Plain/Shift arrows nudge the
-    // live shape, the floating selection or the marquee by 1/10 image px.
+    // edit session for as long as Space is held when there is no selection.
+    // With a selection, plain/Shift arrows move the selection and its pixels
+    // by 1/10 image px, while Space + arrows moves only the marquee.
     bool m_spaceDown = false;
     bool m_sketching = false;
     QPointF m_sketchLast;
