@@ -5,6 +5,7 @@
 #include <QBuffer>
 #include <QDataStream>
 #include <QHash>
+#include <QSet>
 #include <algorithm>
 #include <QFile>
 #include <QPainter>
@@ -69,7 +70,7 @@ QImage LayerStack::flatten(int first, int last, bool withBackground,
         for (int i = qMin(last, m_layers.size() - 1); i >= first; --i) {
             const Layer& l = m_layers.at(i);
             if (l.isBackground || l.image.isNull()) continue;
-            if (onlyVisible && !l.visible) continue;
+            if (onlyVisible && !isEffectivelyVisible(i)) continue;
             p.drawImage(0, 0, l.image);
         }
     }
@@ -78,8 +79,9 @@ QImage LayerStack::flatten(int first, int last, bool withBackground,
 
 QRect LayerStack::contentBounds() const {
     QRect r;
-    for (const Layer& l : m_layers) {
-        if (!l.visible || l.isBackground) continue;
+    for (int i = 0; i < m_layers.size(); ++i) {
+        const Layer& l = m_layers.at(i);
+        if (!isEffectivelyVisible(i) || l.isBackground) continue;
         const QImage img = l.image;
         for (int y = 0; y < img.height(); ++y) {
             const QRgb* line = reinterpret_cast<const QRgb*>(img.constScanLine(y));
@@ -233,28 +235,23 @@ void LayerStack::removeLayer(int index) {
     // one real layer: with nothing left there is no layer to draw on and no
     // sensible thing for the panel's add button to add to.
     if (!canRemove(index)) return;
-    // Highest first, so the indices below it stay valid.
-    const QList<int> span = spanOf(index);
-    for (int k = span.size() - 1; k >= 0; --k)
-        m_layers.removeAt(span.at(k));
-    // A folder that just lost a child needs its count fixed, and so does its
-    // parent when the folder itself was nested.
-    fixChildCounts();
-    clampActive();
-    emit changed();
+    // removeSpans() rebuilds the list and fixes every surviving folder's count
+    // from the whole doomed run; removing the span by hand here used to leave
+    // the parent folder still claiming the entry that slid up into its place.
+    removeSpans({index});
 }
 
 void LayerStack::moveLayer(int from, int to) {
     if (from < 0 || from >= m_layers.size()) return;
     if (m_layers.at(from).isBackground) return; // always stays at the bottom
     to = qBound(0, to, m_layers.size() - 1);
-    if (m_layers.at(to).isBackground) return;
-    const int active = m_active;
-    m_layers.move(from, to);
-    // Keep the same layer active after the move.
-    m_active = qBound(0, active + (to - from), m_layers.size() - 1);
-    emit changed();
-    emit activeChanged(m_active);
+    if (to == from) return;
+    // A folder carries its whole run with it, and moving a single entry across
+    // a folder boundary still has to adjust the folders it leaves and joins.
+    // moveSpan() is the one implementation that knows how to do both.
+    const int count = isFolder(from) ? childCountOf(from) + 1 : 1;
+    const int toIndex = to < from ? to : to + count;
+    moveSpan(from, count, toIndex, false);
 }
 
 // A drag carries a run, not an entry: moving a folder means moving everything it
@@ -484,6 +481,22 @@ bool LayerStack::isInsideFoldedFolder(int i) const {
     return false;
 }
 
+bool LayerStack::isInsideHiddenFolder(int i) const {
+    int folder = owningFolder(i);
+    while (folder >= 0) {
+        if (!m_layers.at(folder).visible)
+            return true;
+        folder = owningFolder(folder);
+    }
+    return false;
+}
+
+bool LayerStack::isEffectivelyVisible(int i) const {
+    if (i < 0 || i >= m_layers.size())
+        return false;
+    return m_layers.at(i).visible && !isInsideHiddenFolder(i);
+}
+
 void LayerStack::setFolded(int i, bool folded) {
     if (!isFolder(i) || m_layers.at(i).folded == folded)
         return;
@@ -664,13 +677,23 @@ int LayerStack::mergeRun(const QList<int>& run) {
     Layer merged;
     merged.name = m_layers.at(last).name;
     // Hidden means "do not show this", not "this does not exist" -- so a hidden
-    // layer's pixels are part of the merge, and a merge of anything visible
-    // comes out visible. The alternative loses the work on the floor whenever
-    // the layer somebody happened to be merging into was the hidden one.
+    // layer's pixels are part of the merge, and a merge of anything effectively
+    // visible comes out visible. A hidden folder inside the run still suppresses
+    // its children, even though their own visible flags were never touched.
     merged.visible = false;
-    for (int k = first; k <= last; ++k)
-        if (m_layers.at(k).visible)
+    for (int k = first; k <= last && !merged.visible; ++k) {
+        if (!m_layers.at(k).visible)
+            continue;
+        bool hiddenByRunFolder = false;
+        for (int f = owningFolder(k); f >= first; f = owningFolder(f)) {
+            if (!m_layers.at(f).visible) {
+                hiddenByRunFolder = true;
+                break;
+            }
+        }
+        if (!hiddenByRunFolder)
             merged.visible = true;
+    }
     merged.image = flatten(first, last, false, false);
 
     m_layers[first] = merged;
@@ -721,15 +744,9 @@ int LayerStack::groupInto(const QList<int>& selection, bool folded) {
     // The new folder goes where the top of the run was, so nothing above the
     // selection moves.
     const int at = run.first();
-    // Grouping inside a group changes the parent's child count, and this is the
-    // only place that can know by how much: the new folder lands where the top
-    // of the run was, so afterwards nothing can tell which of those entries used
-    // to be children and which was the parent.
-    //
-    // The parent's count goes down by however many of its own direct children
-    // were selected and up by one for the folder that replaces them -- so
-    // grouping a whole group is a wash, and grouping two of its four children
-    // makes it one lighter.
+    // Grouping inside a group changes the parent's span: the new folder header
+    // lands inside that span and the run's entries stay inside it, so the
+    // parent gains exactly one entry, not one minus the run's direct children.
     int parent = -1;
     for (int index : run) {
         const int owner = owningFolder(index);
@@ -737,12 +754,6 @@ int LayerStack::groupInto(const QList<int>& selection, bool folded) {
             parent = owner;
             break;
         }
-    }
-    int absorbed = 0;
-    if (parent >= 0) {
-        for (int index : run)
-            if (owningFolder(index) == parent)
-                ++absorbed;
     }
     Layer folder;
     folder.name = nextName(tr("Group"));
@@ -752,7 +763,7 @@ int LayerStack::groupInto(const QList<int>& selection, bool folded) {
     folder.visible = true;
     m_layers.insert(at, folder);
     if (parent >= 0)
-        m_layers[parent].childCount += 1 - absorbed;
+        m_layers[parent].childCount += 1;
     m_active = at;
     fixChildCounts();
     emit changed();
@@ -782,12 +793,14 @@ int LayerStack::addFolder(bool folded, NewLayerPlacement placement, int anchor,
 bool LayerStack::ungroup(int folderIndex) {
     if (!isFolder(folderIndex))
         return false;
-    const int n = childCountOf(folderIndex);
+    // Ungrouping removes the folder header and promotes its children, rather
+    // than deleting the children with it. A surviving parent loses the header
+    // from its span; the promoted entries are still inside that parent.
+    const int parent = owningFolder(folderIndex);
+    const int parentCount = parent >= 0 ? m_layers.at(parent).childCount : 0;
     m_layers.removeAt(folderIndex);
-    for (int k = 0; k < n; ++k)
-        m_layers.removeAt(folderIndex);  // children sat right below it
-    // A nested folder inside the group kept its own children, so the counts are
-    // still consistent -- but anything above is unaffected, so re-derive anyway.
+    if (parent >= 0 && parent < folderIndex)
+        m_layers[parent].childCount = qMax(0, parentCount - 1);
     fixChildCounts();
     m_active = qMin(m_active, m_layers.size() - 1);
     clampActive();
@@ -811,43 +824,39 @@ bool LayerStack::removeSpans(const QList<int>& selection) {
     for (const QList<int>& run : runs)
         doomed += run;
     std::sort(doomed.begin(), doomed.end());
+    QSet<int> doomedSet;
+    for (int index : doomed)
+        doomedSet.insert(index);
 
-    // Every folder that loses children, and how many.
-    QHash<int, int> lost;
-    for (int folder = 0; folder < m_layers.size(); ++folder) {
-        if (!m_layers.at(folder).isFolder)
+    // Rebuild the list and carry every surviving folder's count across by its
+    // old index. Counting doomed entries inside each old span once handles
+    // nested runs exactly; applying old indices after removals would point at
+    // whichever entry shifted into that slot. Saving the folders first would
+    // be the same arithmetic but much easier to get wrong -- one lost entry
+    // per surviving folder is already known here.
+    QList<Layer> kept;
+    kept.reserve(m_layers.size() - doomedSet.size());
+    QHash<int, int> newIndex;
+    for (int i = 0; i < m_layers.size(); ++i) {
+        if (doomedSet.contains(i))
             continue;
-        int count = 0;
-        for (int k = 0; k < m_layers.size(); ++k)
-            if (m_layers.at(folder).isFolder && k > folder &&
-                k <= folder + m_layers.at(folder).childCount && doomed.contains(k))
-                ++count;
-        // A folder's own children go away when it does, which is one "lost"
-        // child for the parent rather than one per grandchild.
-        for (int k = 0; k < m_layers.size(); ++k) {
-            if (k <= folder || k > folder + m_layers.at(folder).childCount)
-                continue;
-            if (!m_layers.at(k).isFolder)
-                continue;
-            for (int g = k + 1; g <= k + m_layers.at(k).childCount; ++g)
-                if (doomed.contains(g))
-                    ++count; // its children are being removed on their own
-        }
-        if (count > 0)
-            lost.insert(folder, count);
+        newIndex.insert(i, kept.size());
+        kept.append(m_layers.at(i));
     }
-
-    // Bottom up, so the indices still mean what they said.
-    for (int k = doomed.size() - 1; k >= 0; --k) {
-        if (doomed.at(k) < 0 || doomed.at(k) >= m_layers.size())
+    for (int old = 0; old < m_layers.size(); ++old) {
+        if (doomedSet.contains(old) || !m_layers.at(old).isFolder)
             continue;
-        m_layers.removeAt(doomed.at(k));
+        int lost = 0;
+        const int last = qMin(m_layers.size() - 1,
+                              old + m_layers.at(old).childCount);
+        for (int k = old + 1; k <= last; ++k)
+            if (doomedSet.contains(k))
+                ++lost;
+        const int ni = newIndex.value(old, -1);
+        if (ni >= 0)
+            kept[ni].childCount = qMax(0, m_layers.at(old).childCount - lost);
     }
-    for (auto it = lost.constBegin(); it != lost.constEnd(); ++it) {
-        if (it.key() < 0 || it.key() >= m_layers.size() || !m_layers.at(it.key()).isFolder)
-            continue;
-        m_layers[it.key()].childCount -= it.value();
-    }
+    m_layers = kept;
     fixChildCounts();
     clampActive();
     emit changed();
@@ -958,8 +967,12 @@ LayerStack::SaveResult LayerStack::loadProject(const QString& path) {
             l.isBackground = isBackground;
             l.backgroundColor = backgroundColor;
             l.isFolder = isFolder;
-            l.childCount = int(childCount);
-            l.folded = folded;
+            l.childCount = isFolder ? int(childCount) : 0;
+            l.folded = isFolder && folded;
+            if (isBackground && isFolder) {
+                res.error = tr("Project file is corrupted (bad layer metadata).");
+                return res;
+            }
             if (!isBackground && !isFolder) {
                 QImage img;
                 if (!img.loadFromData(png, "PNG")) {
@@ -986,8 +999,33 @@ LayerStack::SaveResult LayerStack::loadProject(const QString& path) {
                                 visible));
         }
     }
+    // Validate the flat-list invariants before installing a file's folder
+    // metadata. A malformed or hand-edited count must not be allowed to make a
+    // folder own entries past the end of the stack (or be negative).
+    int backgrounds = 0;
+    for (int i = 0; i < layers.size(); ++i) {
+        const Layer& l = layers.at(i);
+        if (l.isBackground) {
+            ++backgrounds;
+            if (i != layers.size() - 1) {
+                res.error = tr("Project file is corrupted (background is not at the bottom).");
+                return res;
+            }
+        }
+        if (l.isFolder) {
+            if (l.childCount < 0 || i + l.childCount >= layers.size()) {
+                res.error = tr("Project file is corrupted (invalid folder layout).");
+                return res;
+            }
+        }
+    }
+    if (backgrounds > 1) {
+        res.error = tr("Project file is corrupted (multiple backgrounds).");
+        return res;
+    }
     m_layers = layers;
-    // Give v1 documents a backdrop so they open in the same shape as new ones.
+    // Give v1 documents (and any old file with no backdrop) a backdrop so they
+    // open in the same shape as new ones.
     if (backgroundIndex() < 0) addBackgroundLayer(QColor(Qt::white));
     m_active = 0;
     for (int i = 0; i < m_layers.size(); ++i)

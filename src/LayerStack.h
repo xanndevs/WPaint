@@ -87,6 +87,11 @@ public:
     int moveSpan(int from, int count, int to, bool intoFolder = false);
     bool canMoveSpan(int from, int count, int to, bool intoFolder = false) const;
     void setLayerVisible(int i, bool visible);
+    // A hidden folder hides its whole subtree without touching the children's
+    // own `visible` flags; these answer the inherited state for rendering and
+    // for the rail's dimmed look.
+    bool isInsideHiddenFolder(int i) const;
+    bool isEffectivelyVisible(int i) const;
     void setBackgroundColor(int i, const QColor& color);
     void renameLayer(int i, const QString& name);
     void setActiveIndex(int i);

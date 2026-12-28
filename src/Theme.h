@@ -49,9 +49,13 @@ struct Tokens {
     QColor textPrimary;
     QColor textSecondary;
     QColor textTertiary;
+    QColor textDisabled;
     QColor textOnAccent;
+    QColor textOnAccentDisabled;
     QColor icon;
     QColor iconOnAccent;
+    QColor iconDisabled;
+    QColor iconOnAccentDisabled;
     QColor focusRing;
 
     // Canvas / document
@@ -64,8 +68,12 @@ struct Tokens {
     QColor selectionA;
     QColor selectionB;
     QColor panelShadow;
+    QColor colorWellOutline;
+    QColor colorWellOutlineStrong;
+    QColor thumbnailDisabled;
 
     // Metrics
+    int radiusXs = 2;
     int radiusSm = 4;
     int radiusMd = 6;
     int radiusLg = 8;
@@ -77,6 +85,8 @@ struct Tokens {
     int statusH = 28;
     int captionH = 13;
     int panelW = 260;
+    int panelMaxW = 300;
+    int dividerW = 1;
     int sizePanelW = 50;
     int sizePanelH = 300;
     int sizePanelGap = 14;
@@ -105,6 +115,55 @@ struct Tokens {
     int menuItemPadX = 26;
     int menuItemPadIcon = 28;
     int menuItemPadPlain = 12;
+
+    // Shelf/control/dialog metrics so individual widgets never carry their own
+    // fixed size numbers.
+    int paletteSwatch = 18;
+    int colorWell = 40;
+    int zoomSliderW = 140;
+    int comboDropW = 22;
+    int toastRowGap = 8;
+    int layerRowH = 36;
+    int folderRowH = 20;
+    int layerThumbW = 66;
+    int layerThumbH = 36;
+    int layerThumbInnerW = 64;
+    int layerThumbInnerH = 34;
+    int backgroundSwatchH = 30;
+    int folderChevronW = 20;
+    int folderGlyphW = 22;
+    int layerNameMinW = 60;
+    int swatchEditorSize = 28;
+    int settingsSwatchW = 48;
+    int settingsSwatchH = 28;
+    int paletteComboMinW = 320;
+    int settingsControlW = 260;
+    int settingsPaletteW = 360;
+    int settingsFilterW = 280;
+    int shortcutCapMinW = 120;
+    int colorPickerSide = 200;
+    int colorPickerHueH = 22;
+    int colorDialogMinW = 470;
+    int colorSwatchW = 64;
+    int colorSwatchH = 46;
+    int hexFieldW = 90;
+    int spinFieldW = 58;
+    int textFontComboW = 150;
+    int textSizeSpinW = 54;
+    int textColorBtn = 22;
+    int textAbcBtnW = 46;
+    int textCancelBtnW = 60;
+    int textToggleSize = 24;
+    int textDefaultPoint = 24;
+    int textFormatBarW = 460;
+    int textFormatBarH = 34;
+    int fileDropMinW = 420;
+    int resizeDialogMinW = 340;
+    int canvasPad = 20;
+    int windowDefaultW = 1280;
+    int windowDefaultH = 720;
+    int windowMinW = 890;
+    int windowMinH = 600;
 
     // Type
     QString fontFamily;

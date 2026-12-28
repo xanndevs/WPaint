@@ -52,9 +52,13 @@ static Tokens makeLight() {
     t.textPrimary = QColor("#1B1B1B");
     t.textSecondary = QColor("#5E5E5E");
     t.textTertiary = QColor("#8A8A8A");
+    t.textDisabled = QColor("#8F8F8F");
     t.textOnAccent = QColor("#FFFFFF");
+    t.textOnAccentDisabled = QColor("#A6C4E0");
     t.icon = QColor("#3B3B3B");
     t.iconOnAccent = QColor("#FFFFFF");
+    t.iconDisabled = QColor("#9B9B9B");
+    t.iconOnAccentDisabled = QColor("#A6C4E0");
     t.focusRing = QColor("#005FB8");
 
     t.checkerLight = QColor("#FFFFFF");
@@ -66,6 +70,9 @@ static Tokens makeLight() {
     t.selectionA = QColor("#000000");
     t.selectionB = QColor("#FFFFFF");
     t.panelShadow = QColor(0, 0, 0, 60);
+    t.colorWellOutline = QColor(0, 0, 0, 70);
+    t.colorWellOutlineStrong = QColor(0, 0, 0, 90);
+    t.thumbnailDisabled = QColor(250, 250, 250, 175);
 
     t.fontFamily = "Inter";
     return t;
@@ -95,9 +102,13 @@ static Tokens makeDark() {
     t.textPrimary = QColor("#FFFFFF");
     t.textSecondary = QColor("#C9C9C9");
     t.textTertiary = QColor("#8E8E8E");
+    t.textDisabled = QColor("#7E7E7E");
     t.textOnAccent = QColor("#000000");
+    t.textOnAccentDisabled = QColor("#2B5568");
     t.icon = QColor("#D0D0D0");
     t.iconOnAccent = QColor("#000000");
+    t.iconDisabled = QColor("#7E7E7E");
+    t.iconOnAccentDisabled = QColor("#2B5568");
     t.focusRing = QColor("#4CC2FF");
 
     t.checkerLight = QColor("#3C3C3C");
@@ -109,6 +120,9 @@ static Tokens makeDark() {
     t.selectionA = QColor("#FFFFFF");
     t.selectionB = QColor("#000000");
     t.panelShadow = QColor(0, 0, 0, 110);
+    t.colorWellOutline = QColor(0, 0, 0, 110);
+    t.colorWellOutlineStrong = QColor(0, 0, 0, 130);
+    t.thumbnailDisabled = QColor(39, 39, 39, 175);
 
     t.fontFamily = "Inter";
     return t;
@@ -248,13 +262,13 @@ QMenu {
     padding: 4px 4px %27px;
 }
 QMenu::item {
-    padding: 5px %28px 5px %30px; border-radius: %6; margin: 1px 3px;
+    padding: 5px %32px 5px %34px; border-radius: %6; margin: 1px 3px;
     background: transparent;
 }
 /* A menu whose actions are all text has no icon column, so it does not get one:
    the gutter is there to hold a glyph, and an empty one reads as a missing icon
    rather than as breathing room. Theme::noteMenuIcons() keeps this honest. */
-QMenu[wpIcons="0"]::item { padding-left: %29px; }
+QMenu[wpIcons="0"]::item { padding-left: %33px; }
 QMenu::item:selected { background: %7; }
 QMenu::item:disabled { color: %10; }
 QMenu::separator { height: 1px; background: %5; margin: 4px 8px; }
@@ -495,6 +509,10 @@ QDialog { background: %4; }
 #LayerRow[wpActive="true"] { background: %14; }
 #LayerRow[wpActive="true"] #LayerName { color: %18; font-weight: 600; }
 #LayerRow[wpActive="true"]:hover { background: %15; }
+/* A hidden folder dims everything underneath it without changing the children's
+   own visibility state; the row stays interactive, so this is only paint. */
+#LayerRow[wpDimmed="true"] #LayerName { color: %35; }
+#LayerRow[wpActive="true"][wpDimmed="true"] #LayerName { color: %36; font-weight: 600; }
 /* On the accent row the eye must not pick up a pale hover patch. */
 #LayerRow[wpActive="true"] #LayerEyeBtn:hover { background: transparent; }
 #LayerEyeBtn, #LayerStripBtn {
@@ -612,6 +630,8 @@ QDialog { background: %4; }
         .arg(QString::number(t.menuItemPadX))      // menu row, right
         .arg(QString::number(t.menuItemPadPlain))  // menu row, left, no icons
         .arg(QString::number(t.menuItemPadIcon))    // menu row, left, with icons
+        .arg(c(t.textDisabled))                    // dimmed layer row label
+        .arg(c(t.textOnAccentDisabled))            // dimmed active layer label
         ;
     // A surviving marker means the chain above is out of step with the sheet.
     Q_ASSERT(!qss.contains(QLatin1Char('%')));

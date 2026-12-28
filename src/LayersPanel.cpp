@@ -29,7 +29,7 @@
 
 namespace {
 
-QImage thumbFor(const QImage& img, const QSize& out) {
+QImage thumbFor(const QImage& img, const QSize& out, bool dimmed) {
     QImage canvas(out, QImage::Format_ARGB32_Premultiplied);
     canvas.fill(Qt::transparent);
     if (img.isNull()) return canvas;
@@ -37,7 +37,7 @@ QImage thumbFor(const QImage& img, const QSize& out) {
     if (scaled.width() < 1 || scaled.height() < 1) return canvas;
     QPainter p(&canvas);
     const auto& tk = Theme::tokens();
-    Draw::checkerboard(p, QRect(QPoint(0, 0), out), 4, tk.checkerLight, tk.checkerDark);
+    Draw::checkerboard(p, QRect(QPoint(0, 0), out), tk.gap, tk.checkerLight, tk.checkerDark);
     const QImage thumb =
         img.scaled(scaled, Qt::KeepAspectRatio,
                    Settings::thumbnailQuality() == 1 ? Qt::SmoothTransformation
@@ -45,15 +45,20 @@ QImage thumbFor(const QImage& img, const QSize& out) {
     const QPoint pos((out.width() - thumb.width()) / 2,
                      (out.height() - thumb.height()) / 2);
     p.drawImage(pos, thumb);
+    if (dimmed) {
+        p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+        p.fillRect(QRect(QPoint(0, 0), out), tk.thumbnailDisabled);
+    }
     p.end();
     return canvas;
 }
 
 QIcon backgroundSwatch(const QColor& color) {
-    QPixmap pm(66, 36);
+    const auto& t = Theme::tokens();
+    QPixmap pm(t.layerThumbW, t.layerThumbH);
     pm.fill(color);
     QPainter p(&pm);
-    p.setPen(QPen(Theme::tokens().canvasBorder, 1));
+    p.setPen(QPen(t.canvasBorder, 1));
     p.drawRect(pm.rect().adjusted(0, 0, -1, -1));
     p.end();
     return QIcon(pm);
@@ -71,12 +76,6 @@ QIcon foldChevron(bool folded, const QColor& tint) {
 // on the row means "into it" rather than "before it", and that is a question
 // about the row, not about the stack.
 constexpr int kFolderRole = Qt::UserRole + 1;
-
-// Row heights. A layer needs room for a 36px thumbnail; a group is a chevron
-// and a folder glyph, so it gets a third of that and the rail stops looking like
-// a list of thumbnails with the headings in between.
-constexpr int kLayerRowHeight = 36;
-constexpr int kFolderRowHeight = 20;
 
 const char kDragFormat[] = "application/x-wpaint-layers";
 
@@ -259,7 +258,7 @@ LayersPanel::LayersPanel(LayerStack* stack, QWidget* parent)
     : QWidget(parent), m_stack(stack) {
     setObjectName("LayersPanel");
     setMinimumWidth(Theme::tokens().panelW);
-    setMaximumWidth(Theme::tokens().panelW + 40);
+    setMaximumWidth(Theme::tokens().panelMaxW);
 
     m_count = new QLabel("Layer 1", this);
     m_count->setObjectName("LayersCount");
@@ -331,10 +330,11 @@ LayersPanel::LayersPanel(LayerStack* stack, QWidget* parent)
     bgLayout->setSpacing(6);
     auto* bgSwatch = new QToolButton(m_backgroundBar);
     bgSwatch->setObjectName("LayerBackgroundSwatch");
-    bgSwatch->setFixedSize(66, 30);
+    bgSwatch->setFixedSize(Theme::tokens().layerThumbW, Theme::tokens().backgroundSwatchH);
     bgSwatch->setToolTip(tr("Change background color"));
     bgSwatch->setIcon(backgroundSwatch(QColor(Qt::white)));
-    bgSwatch->setIconSize(QSize(66, 30));
+    bgSwatch->setIconSize(QSize(Theme::tokens().layerThumbW,
+                                Theme::tokens().backgroundSwatchH));
     connect(bgSwatch, &QToolButton::clicked, this, [this] {
         emit backgroundEditRequested(m_stack->backgroundIndex());
     });
@@ -431,8 +431,10 @@ LayersPanel::LayersPanel(LayerStack* stack, QWidget* parent)
     // without this the rows keep the tints of the mode they were built in.
     QPointer<LayersPanel> guard(this);
     Theme::setModeChangedCallback([guard] {
-        if (guard)
-            guard->applyActiveProperty(guard->rowOfIndex(guard->m_stack->activeIndex()));
+        if (!guard)
+            return;
+        guard->applyActiveProperty(guard->rowOfIndex(guard->m_stack->activeIndex()));
+        guard->updateThumbnails();
     });
 
     rebuildList();
@@ -549,8 +551,13 @@ void LayersPanel::updateThumbnails() {
         if (index < 0 || index >= m_stack->count()) continue;
         const Layer& layer = m_stack->layerAt(index);
         if (auto* thumb = row->findChild<QLabel*>("LayerThumb")) {
-            if (layer.isDrawable())
-                thumb->setPixmap(QPixmap::fromImage(thumbFor(layer.image, QSize(64, 34))));
+            if (layer.isDrawable()) {
+                const auto& t = Theme::tokens();
+                thumb->setPixmap(QPixmap::fromImage(
+                    thumbFor(layer.image, QSize(t.layerThumbInnerW,
+                                                t.layerThumbInnerH),
+                             !m_stack->isEffectivelyVisible(index))));
+            }
         }
     }
 }
@@ -849,17 +856,21 @@ void LayersPanel::rebuildList() {
         // that, which is where the "2 to 4px" of padding actually lives: the
         // height of a row is its tallest child plus its margins, and the tallest
         // child of a layer row is the thumbnail holder.
-        const int rowHeight = isFolder ? kFolderRowHeight : kLayerRowHeight;
+        const auto& tk = Theme::tokens();
+        const int rowHeight = isFolder ? tk.folderRowH : tk.layerRowH;
         auto* rowLayout = new QHBoxLayout(row);
-        rowLayout->setSpacing(6);
+        rowLayout->setSpacing(tk.pad);
         // Depth is indentation: a child of a group reads as belonging to it
         // without a tree, a guide line or another widget.
-        rowLayout->setContentsMargins(4 + m_stack->depthOf(i) * 14, isFolder ? 1 : 2, 4,
+        rowLayout->setContentsMargins(tk.gap + m_stack->depthOf(i) * 14,
+                                      isFolder ? 1 : 2, tk.gap,
                                       isFolder ? 1 : 2);
 
         const bool isActive = i == m_stack->activeIndex();
-        const auto& tk = Theme::tokens();
-        const QColor glyphTint = isActive ? tk.iconOnAccent : tk.icon;
+        const bool dimmed = !m_stack->isEffectivelyVisible(i);
+        const QColor glyphTint =
+            isActive ? (dimmed ? tk.iconOnAccentDisabled : tk.iconOnAccent)
+                     : (dimmed ? tk.iconDisabled : tk.icon);
 
         auto* eye = new QToolButton(row);
         eye->setObjectName("LayerEyeBtn");
@@ -882,7 +893,7 @@ void LayersPanel::rebuildList() {
         });
 
         auto* thumbHolder = new QWidget(row);
-        thumbHolder->setFixedSize(66, rowHeight);
+        thumbHolder->setFixedSize(tk.layerThumbW, rowHeight);
         auto* thumbLayout = new QHBoxLayout(thumbHolder);
         thumbLayout->setContentsMargins(0, 0, 0, 0);
         thumbLayout->setSpacing(0);
@@ -900,14 +911,14 @@ void LayersPanel::rebuildList() {
                                           : tr("Collapse this group"));
             fold->setIcon(foldChevron(layer.folded, glyphTint));
             fold->setIconSize(QSize(16, 16));
-            fold->setFixedSize(20, rowHeight);
+            fold->setFixedSize(tk.folderChevronW, rowHeight);
             const int folderIndex = i;
             connect(fold, &QToolButton::clicked, this, [this, folderIndex] {
                 emit foldedRequested(folderIndex, !m_stack->layerAt(folderIndex).folded);
             });
             auto* glyph = new QLabel(thumbHolder);
             glyph->setObjectName("LayerFolderGlyph");
-            glyph->setFixedSize(22, rowHeight);
+            glyph->setFixedSize(tk.folderGlyphW, rowHeight);
             glyph->setPixmap(Theme::icon("layer-folder", 18, glyphTint)
                                  .pixmap(18, 18));
             thumbLayout->addWidget(fold);
@@ -915,14 +926,16 @@ void LayersPanel::rebuildList() {
         } else {
             auto* thumb = new QLabel(thumbHolder);
             thumb->setObjectName("LayerThumb");
-            thumb->setFixedSize(66, 36);
-            thumb->setPixmap(QPixmap::fromImage(thumbFor(layer.image, QSize(64, 34))));
+            thumb->setFixedSize(tk.layerThumbW, tk.layerThumbH);
+            thumb->setPixmap(QPixmap::fromImage(
+                thumbFor(layer.image,
+                         QSize(tk.layerThumbInnerW, tk.layerThumbInnerH), dimmed)));
             thumbLayout->addWidget(thumb);
         }
 
         auto* name = new QLabel(layer.name, row);
         name->setObjectName("LayerName");
-        name->setMinimumWidth(60);
+        name->setMinimumWidth(tk.layerNameMinW);
         if (isFolder)
             name->setToolTip(tr("A group. It holds layers and cannot be drawn on."));
 
@@ -1024,13 +1037,19 @@ void LayersPanel::applyActiveProperty(int activeRow) {
 void LayersPanel::updateRowLook(QWidget* row, QListWidgetItem* item, bool active) {
     if (!row) return;
     const auto& t = Theme::tokens();
-    const QColor tint = active ? t.iconOnAccent : t.icon;
+    const int index = row->property("layerIndex").toInt();
+    const bool known = index >= 0 && index < m_stack->count();
+    const bool dimmed = known && !m_stack->isEffectivelyVisible(index);
+    const QColor tint =
+        active ? (dimmed ? t.iconOnAccentDisabled : t.iconOnAccent)
+               : (dimmed ? t.iconDisabled : t.icon);
     row->setProperty("wpActive", active);
     // A selection of three rows has to look like a selection of three rows. With
     // only the active row marked, ctrl-clicking two more changed nothing on
     // screen, which is indistinguishable from the clicks not registering --
     // which is exactly how the multi-select bug presented.
     row->setProperty("wpSelected", item && item->isSelected());
+    row->setProperty("wpDimmed", dimmed);
 
     // The row and every widget under it. Re-polishing does not schedule a repaint
     // either, and these rows are widgets inside a viewport rather than items the
@@ -1048,8 +1067,6 @@ void LayersPanel::updateRowLook(QWidget* row, QListWidgetItem* item, bool active
     // The eye, and the fold chevron inside the thumbnail holder: both are
     // LayerEyeBtn, and the chevron is a child of something else, which is not a
     // reason for it to keep the colour it was built with.
-    const int index = row->property("layerIndex").toInt();
-    const bool known = index >= 0 && index < m_stack->count();
     for (QToolButton* b : row->findChildren<QToolButton*>(QStringLiteral("LayerEyeBtn"))) {
         if (b->parent() == row)
             b->setIcon(Theme::icon(b->isChecked() ? QStringLiteral("eye")
