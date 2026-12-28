@@ -152,8 +152,10 @@ public:
     bool growCanvasTo(const QSize& minimum);
     void rotateCanvas(qreal degrees);
     void flipCanvas(Qt::Orientation orientation);
+    void invertCanvas();
     void rotateSelection(qreal degrees);
     void flipSelection(Qt::Orientation orientation);
+    void invertSelection();
     void transformSelection(const QSize& targetSize, int rotateDegrees);
 
     // ---- tools ----

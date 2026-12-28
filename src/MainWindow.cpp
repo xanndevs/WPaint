@@ -700,6 +700,16 @@ void MainWindow::buildActions() {
     Theme::setActionIcon(m_deleteAction, "delete");
     connect(m_deleteAction, &QAction::triggered, this, &MainWindow::doDelete);
 
+    m_invertAction = new QAction(tr("Invert colors"), this);
+    bind(m_invertAction, QStringLiteral("edit.invert"));
+    Theme::setActionIcon(m_invertAction, "invert");
+    connect(m_invertAction, &QAction::triggered, this, [this] {
+        if (m_canvas->hasSelection())
+            m_canvas->invertSelection();
+        else
+            m_canvas->invertCanvas();
+    });
+
     QAction* resizeAct = new QAction(tr("Resize and Rotate..."), this);
     bind(resizeAct, QStringLiteral("image.resize"));
     Theme::setActionIcon(resizeAct, "resize");
@@ -892,6 +902,7 @@ void MainWindow::buildActions() {
     editMenu->addSeparator();
     editMenu->addAction(m_deleteAction);
     editMenu->addSeparator();
+    editMenu->addAction(m_invertAction);
     editMenu->addAction(resizeAct);
     editMenu->addSeparator();
     editMenu->addAction(prefsAct);
@@ -2388,6 +2399,8 @@ void MainWindow::showSelectionContextMenu() {
     addRotateItem(tr("Rotate 90° clockwise"), "rotate-right", 90);
     addRotateItem(tr("Rotate 90° counter-clockwise"), "rotate-left", -90);
     addRotateItem(tr("Rotate 180°"), "rotate-180", 180);
+    menu.addSeparator();
+    menu.addAction(m_invertAction);
     menu.addSeparator();
     menu.addAction(m_deleteAction);
     menu.exec(QCursor::pos());

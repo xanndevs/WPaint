@@ -27,6 +27,7 @@ const QList<Entry> kEntries = {
     {"edit.selectAll", Group::Edit, QT_TRANSLATE_NOOP("Shortcuts", "Select all"), "Ctrl+A", nullptr},
     {"edit.deselect", Group::Edit, QT_TRANSLATE_NOOP("Shortcuts", "Deselect"), "Ctrl+Shift+A", nullptr},
     {"edit.delete", Group::Edit, QT_TRANSLATE_NOOP("Shortcuts", "Delete the selection"), "Del", nullptr},
+    {"edit.invert", Group::Edit, QT_TRANSLATE_NOOP("Shortcuts", "Invert colors"), "Ctrl+I", nullptr},
     {"edit.preferences", Group::Edit, QT_TRANSLATE_NOOP("Shortcuts", "Preferences..."), "Ctrl+,", nullptr},
 
     // ---- View ----

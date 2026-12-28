@@ -314,4 +314,5 @@ private:
     QAction* m_pasteAction;
     QAction* m_deleteAction;
     QAction* m_selectAllAction;
+    QAction* m_invertAction;
 };

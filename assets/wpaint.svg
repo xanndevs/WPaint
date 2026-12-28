@@ -21,15 +21,15 @@
      inkscape:pageopacity="0.0"
      inkscape:pagecheckerboard="0"
      inkscape:deskcolor="#d1d1d1"
-     inkscape:zoom="1.104352"
-     inkscape:cx="-23.543218"
-     inkscape:cy="-47.539189"
+     inkscape:zoom="3.1235791"
+     inkscape:cx="99.245124"
+     inkscape:cy="118.93408"
      inkscape:window-width="2560"
      inkscape:window-height="1365"
      inkscape:window-x="0"
      inkscape:window-y="0"
      inkscape:window-maximized="1"
-     inkscape:current-layer="g397"
+     inkscape:current-layer="g394"
      showguides="true">
     <sodipodi:guide
        position="151.17293,5.9743258"
@@ -158,6 +158,10 @@
          offset="0.29670992"
          id="stop44" />
       <stop
+         style="stop-color:#f3cb3b;stop-opacity:1;"
+         offset="0.50789207"
+         id="stop4" />
+      <stop
          style="stop-color:#f09700;stop-opacity:1;"
          offset="0.82600409"
          id="stop45" />
@@ -167,8 +171,12 @@
        inkscape:collect="always">
       <stop
          style="stop-color:#afc208;stop-opacity:1;"
-         offset="0.30051002"
+         offset="0.32270071"
          id="stop42" />
+      <stop
+         style="stop-color:#8cb806;stop-opacity:1;"
+         offset="0.54803562"
+         id="stop3" />
       <stop
          style="stop-color:#0a9300;stop-opacity:1;"
          offset="0.90308237"
@@ -181,6 +189,10 @@
          style="stop-color:#f72075;stop-opacity:1;"
          offset="0.31916666"
          id="stop40" />
+      <stop
+         style="stop-color:#f0195b;stop-opacity:1;"
+         offset="0.42832795"
+         id="stop5" />
       <stop
          style="stop-color:#d80000;stop-opacity:1;"
          offset="0.82600409"

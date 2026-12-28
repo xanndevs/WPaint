@@ -139,6 +139,13 @@ QImage flipImage(const QImage& img, Qt::Orientation orientation) {
 #endif
 }
 
+QImage invertImage(const QImage& img) {
+    if (img.isNull()) return img;
+    QImage out = img.convertToFormat(QImage::Format_ARGB32);
+    out.invertPixels(QImage::InvertRgb);
+    return out.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+}
+
 DropPlacement placeDroppedImage(const QSize& canvas, const QSize& image, const QPointF& mouse,
                                 bool mouseInside) {
     DropPlacement out;

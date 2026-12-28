@@ -21,6 +21,7 @@ QPen selectionPen(qreal dashOffset, const QColor& a, const QColor& b);
 QImage resizeCanvasImage(const QImage& img, const QSize& size);
 QImage rotateImage(const QImage& img, qreal degrees);
 QImage flipImage(const QImage& img, Qt::Orientation orientation);
+QImage invertImage(const QImage& img);
 
 // Where an image dropped on the canvas goes, and how big the canvas has to be for
 // it to fit there. Pure geometry, so the rule can be read and tested on its own.

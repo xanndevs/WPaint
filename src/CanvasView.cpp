@@ -934,6 +934,28 @@ void CanvasView::flipCanvas(Qt::Orientation orientation) {
     m_undo->push(Commands::makeLayerList(m_stack, before, beforeActive, tr("Flip horizontal")));
 }
 
+void CanvasView::invertCanvas() {
+    bakeActiveObject();
+    if (m_floatingActive) weldFloating();
+    clearSelection();
+    const QList<Layer> before = m_stack->layers();
+    const int beforeActive = m_stack->activeIndex();
+    QList<Layer> after;
+    for (int i = 0; i < m_stack->count(); ++i) {
+        Layer l = m_stack->layerAt(i);
+        if (l.isBackground) {
+            const QColor c = l.backgroundColor;
+            l.backgroundColor = QColor(255 - c.red(), 255 - c.green(), 255 - c.blue(),
+                                       c.alpha());
+        } else if (!l.isFolder) {
+            l.image = Draw::invertImage(l.image);
+        }
+        after << l;
+    }
+    m_stack->replaceAll(after, m_stack->activeIndex());
+    m_undo->push(Commands::makeLayerList(m_stack, before, beforeActive, tr("Invert colors")));
+}
+
 // Rotating/flipping/resizing a selection works on the floating selection, not
 // on the pixels under the marquee. Welding first (what this used to do) put
 // the result straight back on the layer, so the next 90 degrees re-read the
@@ -964,6 +986,16 @@ void CanvasView::flipSelection(Qt::Orientation orientation) {
     // A mirror about the centre leaves the bounding box where it was, so the
     // selection does not move -- only the content inside it does.
     m_floating = Draw::flipImage(m_floating, orientation);
+    requestRepaint();
+}
+
+void CanvasView::invertSelection() {
+    bakeActiveObject();
+    if (!m_hasSelection) return;
+    if (!m_floatingActive) liftSelection();
+    if (!m_floatingActive || m_floating.isNull()) return;
+
+    m_floating = Draw::invertImage(m_floating);
     requestRepaint();
 }
 
