@@ -120,6 +120,12 @@ using Desc = SettingsDialog::Description;
 // seed it from the table without reaching into the widget.
 QWidget* makeSwitch(SettingsRow* row) { return new FluentSwitch(row); }
 
+ColorSwatchButton* colorSwatchOf(QWidget* host, int index) {
+    if (auto* one = qobject_cast<ColorSwatchButton*>(host))
+        return index == 0 ? one : nullptr;
+    return host->findChildren<ColorSwatchButton*>().value(index);
+}
+
 SettingsDialog::SettingsDialog(QWidget* parent) : QDialog(parent) {
     setWindowTitle(tr("Preferences"));
     setModal(true);
@@ -181,12 +187,17 @@ SettingsDialog::SettingsDialog(QWidget* parent) : QDialog(parent) {
         QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::RestoreDefaults,
         this);
     connect(buttons, &QDialogButtonBox::accepted, this, [this] {
-        SettingsValues v = Settings::values();
+        // Every control is staged. Restore Defaults loads the default values
+        // into the controls without applying them, so Cancel stays a true no-op
+        // and a defaulted dialog still starts from a clean default base on OK.
+        SettingsValues v = m_restoreDefaults ? SettingsValues{} : Settings::values();
         for (auto it = m_writers.constBegin(); it != m_writers.constEnd(); ++it) {
             auto c = m_controls.constFind(it.key());
             if (c != m_controls.constEnd())
                 it.value()(v, *c);
         }
+        if (m_shortcuts)
+            v.shortcuts = m_shortcuts->overrides();
         Settings::apply(v);
         accept();
     });
@@ -194,8 +205,8 @@ SettingsDialog::SettingsDialog(QWidget* parent) : QDialog(parent) {
     connect(buttons, &QDialogButtonBox::clicked, this, [this, buttons](QAbstractButton* b) {
         if (buttons->buttonRole(b) != QDialogButtonBox::ResetRole)
             return;
-        Settings::resetDefaults();
-        reload();
+        m_restoreDefaults = true;
+        loadValues(SettingsValues{});
     });
 
     auto* footer = new QHBoxLayout;
@@ -235,6 +246,22 @@ void SettingsDialog::buildPage(const QList<RowSpec>& specs, const QString& title
 void SettingsDialog::buildBehaviorPage() {
     const SettingsValues& v = Settings::values();
     const QList<RowSpec> specs = {
+        {"Appearance", "themePreference", "Theme preference",
+         "System follows the desktop's light or dark setting. Light and Dark pin "
+         "WPaint to one theme regardless of the system setting.",
+         Desc::Tooltip,
+         [](SettingsRow* r) {
+             auto* combo = new FluentCombo(r);
+             combo->setMaximumWidth(Theme::tokens().settingsControlW);
+             combo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+             combo->addItems({QObject::tr("Use System Theme"),
+                              QObject::tr("Light Mode"),
+                              QObject::tr("Dark Mode")});
+             return combo;
+         },
+         [](SettingsValues& out, QWidget* w) {
+             out.themePreference = static_cast<QComboBox*>(w)->currentIndex();
+         }},
         {"Canvas", "antialias", "Antialias the canvas",
          "Blend pixels as the document is scaled, so magnified edges stay smooth "
          "instead of blocky. Shapes and text keep their own smooth edges either "
@@ -279,7 +306,7 @@ void SettingsDialog::buildBehaviorPage() {
          Desc::Tooltip,
          [](SettingsRow* r) {
              auto* combo = new FluentCombo(r);
-             combo->setMaximumWidth(260);
+             combo->setMaximumWidth(Theme::tokens().settingsControlW);
              combo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
              combo->addItems({QObject::tr("Above All Layers"),
                               QObject::tr("Above Selected"),
@@ -334,7 +361,7 @@ void SettingsDialog::buildBehaviorPage() {
              auto* combo = new FluentCombo(r);
              // The item text is a sentence, and a combo sized to its widest item
              // would stretch the row across the page.
-             combo->setMaximumWidth(260);
+             combo->setMaximumWidth(Theme::tokens().settingsControlW);
              combo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
              combo->addItems({QObject::tr("Fast — keep the pixels square"),
                               QObject::tr("Smooth — blend the pixels")});
@@ -375,7 +402,7 @@ void SettingsDialog::buildBehaviorPage() {
          Desc::Tooltip,
          [](SettingsRow* r) {
              auto* combo = new FluentCombo(r);
-             combo->setMaximumWidth(260);
+             combo->setMaximumWidth(Theme::tokens().settingsControlW);
              combo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
              combo->addItems({QObject::tr("Open it as a new image"),
                               QObject::tr("Place it on the canvas")});
@@ -482,9 +509,7 @@ void SettingsDialog::buildDefaultsPage() {
     // A row's control is either a swatch or a box of them, and the writer should
     // not have to care which.
     auto swatchOf = [](QWidget* host, int index) -> ColorSwatchButton* {
-        if (auto* one = qobject_cast<ColorSwatchButton*>(host))
-            return index == 0 ? one : nullptr;
-        return host->findChildren<ColorSwatchButton*>().value(index);
+        return colorSwatchOf(host, index);
     };
 
     const QList<RowSpec> specs = {
@@ -495,7 +520,7 @@ void SettingsDialog::buildDefaultsPage() {
          Desc::Tooltip,
          [shapeNames](SettingsRow* r) {
              auto* combo = new FluentCombo(r);
-             combo->setMaximumWidth(260);
+             combo->setMaximumWidth(Theme::tokens().settingsControlW);
              combo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
              combo->addItems(shapeNames);
              return combo;
@@ -510,7 +535,7 @@ void SettingsDialog::buildDefaultsPage() {
          Desc::Tooltip,
          [styleNames](SettingsRow* r) {
              auto* combo = new FluentCombo(r);
-             combo->setMaximumWidth(260);
+             combo->setMaximumWidth(Theme::tokens().settingsControlW);
              combo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
              combo->addItems(styleNames);
              return combo;
@@ -523,7 +548,7 @@ void SettingsDialog::buildDefaultsPage() {
          Desc::Tooltip,
          [brushNames](SettingsRow* r) {
              auto* combo = new FluentCombo(r);
-             combo->setMaximumWidth(260);
+             combo->setMaximumWidth(Theme::tokens().settingsControlW);
              combo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
              combo->addItems(brushNames);
              return combo;
@@ -568,7 +593,7 @@ void SettingsDialog::buildDefaultsPage() {
          Desc::Inline,
          [paletteNames, paletteSwatches](SettingsRow* r) {
              auto* combo = new PalettePresetCombo(r);
-             combo->setMaximumWidth(360);
+             combo->setMaximumWidth(Theme::tokens().settingsPaletteW);
              combo->setPresets(paletteNames, paletteSwatches);
              auto* editor = new PaletteEditor(r);
              editor->hide();
@@ -595,7 +620,7 @@ void SettingsDialog::buildDefaultsPage() {
          Desc::Tooltip,
          [sizeNames](SettingsRow* r) {
              auto* combo = new FluentCombo(r);
-             combo->setMaximumWidth(260);
+             combo->setMaximumWidth(Theme::tokens().settingsControlW);
              combo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
              combo->addItems(sizeNames);
              return combo;
@@ -672,7 +697,11 @@ void SettingsDialog::buildAboutPage() {
 }
 
 void SettingsDialog::reload() {
-    SettingsValues v = Settings::values();
+    m_restoreDefaults = false;
+    loadValues(Settings::values());
+}
+
+void SettingsDialog::loadValues(const SettingsValues& v) {
     auto sw = [this](const char* id) {
         return static_cast<FluentSwitch*>(m_controls.value(QLatin1String(id)));
     };
@@ -691,13 +720,56 @@ void SettingsDialog::reload() {
     sw("spaceWheel")->setChecked(v.spaceWheelBrushSize);
     sw("confirmDiscard")->setChecked(v.confirmDiscard);
     sw("newLayersStayInGroup")->setChecked(v.newLayersStayInGroup);
+    if (auto* theme = combo("themePreference"))
+        theme->setCurrentIndex(qBound(0, v.themePreference, 2));
     combo("fileDropAction")->setCurrentIndex(static_cast<int>(v.fileDropAction));
     combo("newLayerPlacement")->setCurrentIndex(static_cast<int>(v.newLayerPlacement));
     combo("thumbnailQuality")->setCurrentIndex(v.thumbnailQuality);
     spin("undoLimit")->setValue(v.undoLimit);
-    combo("shapeStyle")->setCurrentIndex(v.defaultShapeStyle);
-    combo("brushStyle")->setCurrentIndex(v.defaultBrushStyle);
+
+    QList<int> shapeIds;
+    for (const auto& s : ToolRegistry::specs())
+        if (s.inShapes)
+            shapeIds << static_cast<int>(s.id);
+    int shapeIndex = shapeIds.indexOf(v.defaultShape);
+    if (shapeIndex < 0)
+        shapeIndex = shapeIds.indexOf(static_cast<int>(ToolId::ShapeRect));
+    combo("shape")->setCurrentIndex(qMax(0, shapeIndex));
+    combo("shapeStyle")->setCurrentIndex(qBound(0, v.defaultShapeStyle, 2));
+    combo("brushStyle")->setCurrentIndex(qBound(0, v.defaultBrushStyle, 3));
     spin("brushSize")->setValue(v.defaultBrushSize);
     combo("canvasSize")->setCurrentIndex(qMax(0, kCanvasSizes.indexOf(v.defaultCanvasSize)));
-    m_shortcuts->reload();
+
+    if (auto* a = colorSwatchOf(m_controls.value("colorPair"), 0))
+        a->setColor(v.defaultPrimary);
+    if (auto* b = colorSwatchOf(m_controls.value("colorPair"), 1))
+        b->setColor(v.defaultSecondary);
+    if (auto* bg = colorSwatchOf(m_controls.value("background"), 0))
+        bg->setColor(v.defaultBackground);
+    if (auto* paletteRow = m_controls.value("palette")) {
+        auto* pc = static_cast<PalettePresetCombo*>(paletteRow);
+        QStringList names;
+        QVector<QVector<QColor>> swatches;
+        for (int i = 0; i < pc->count(); ++i) {
+            names << pc->itemText(i);
+            swatches << pc->itemData(i, Qt::UserRole + 1).value<QVector<QColor>>();
+        }
+        if (PalettePresets::customIndex() >= 0 &&
+            PalettePresets::customIndex() < swatches.size())
+            swatches[PalettePresets::customIndex()] = v.paletteCustom;
+        pc->setPresets(names, swatches);
+        pc->setSelected(v.palettePreset);
+        if (auto* editor = paletteRow->parentWidget()->findChild<PaletteEditor*>()) {
+            editor->setColors(v.paletteCustom);
+            editor->setVisible(pc->selected() == PalettePresets::customIndex());
+        }
+    }
+    if (auto* placement = combo("newLayerPlacement")) {
+        if (auto* stay = sw("newLayersStayInGroup")) {
+            const int at = placement->currentIndex();
+            stay->setEnabled(at == static_cast<int>(NewLayerPlacement::AboveAll) ||
+                             at == static_cast<int>(NewLayerPlacement::BelowAll));
+        }
+    }
+    m_shortcuts->loadOverrides(v.shortcuts);
 }

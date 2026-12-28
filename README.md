@@ -9,18 +9,19 @@ an HSV/RGB color editor — all in Qt 6 / C++.
 
 - Layered editing (add / remove / reorder / visibility / rename), a
   transparent floating selection, full undo/redo
+- Marquee selection movable with the arrow keys: plain arrows move the selected
+  pixels, hold Space to move only the selection outline
 - Pencil, brush (Round/Square/Spray/Calligraphy), eraser, fill, eyedropper,
-  text with a format bar, crop, and ten shape tools (line, curve, rectangle,
+  text with a format bar, crop, and eleven shape tools (line, curve, rectangle,
   rounded rectangle, ellipse, triangle, right triangle, diamond, pentagon,
-  arrow) with outline/fill/fill+outline styles
+  arrow, pointing arrow) with outline/fill/fill+outline styles
 - Color 1 / color 2 wells, 2×10 preset palette, HSV/RGB color dialog
 - Canvas boundary handles, image resize & rotate (whole canvas or selection)
 - Image and transform undo via per-paint patches
 - Export to PNG / JPEG / BMP / GIF; save/load layered `.wpa` projects
 - Light and dark themes (Ctrl+Shift+T), native High-DPI icon rendering
 - Middle-click drag pans the canvas; Ctrl+wheel zooms at the cursor
-- Pointing arrow shape: drag from the press point to the release point
-- Preferences dialog (Ctrl+): behavior, what a new image starts as, and every
+- Preferences dialog (Ctrl+,): behavior, what a new image starts as, and every
   shortcut — all rebindable
 - Three colour palettes, or twenty swatches of your own
 
@@ -80,14 +81,15 @@ below is the default.
 | Swap color 1 and color 2 | X |
 | Show or hide the layers panel | F7 |
 | Focus the layer above / below | Alt+Up / Alt+Down |
-| Add / duplicate a layer | Ctrl+Shift+N / Ctrl+Shift+D |
+| Add / duplicate / rename a layer | Ctrl+Shift+N / Ctrl+Shift+D / F2 |
 | Move the layer up / down | Ctrl+Shift+Up / Ctrl+Shift+Down |
 
 Gestures that are not key combinations, and so cannot be rebound, are listed on
 the same page: Space + wheel (brush size), Ctrl + wheel (zoom at the pointer),
-middle-drag (pan), the arrow keys (nudge, ×10 with Shift), Space + arrows
-(sketch), Shift + drag (square), Alt + drag (grow from the centre) and Esc
-(cancel).
+middle-drag (pan), the arrow keys (nudge, ×10 with Shift), Shift + drag (square),
+Alt + drag (grow from the centre) and Esc (cancel). With a selection active,
+Space + arrows move only the selection outline; with no selection they draw with
+the keyboard.
 
 ## Notes
 

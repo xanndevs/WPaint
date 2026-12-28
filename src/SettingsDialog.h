@@ -55,6 +55,7 @@ public:
     };
 
 private:
+    void loadValues(const SettingsValues& v);
     void buildPage(const QList<RowSpec>& specs, const QString& title,
                    const QString& subtitle);
     void buildBehaviorPage();
@@ -67,4 +68,5 @@ private:
     SettingsPage* m_shortcuts = nullptr;
     QHash<QString, QWidget*> m_controls;
     QHash<QString, std::function<void(SettingsValues&, QWidget*)>> m_writers;
+    bool m_restoreDefaults = false;
 };

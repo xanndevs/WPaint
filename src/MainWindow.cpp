@@ -67,7 +67,6 @@
 namespace {
 
 constexpr QSize kDefaultSize(400, 400);
-constexpr int kPaletteSize = 18;
 
 const QList<BrushStyle> kBrushStyles = {BrushStyle::Round, BrushStyle::Square,
                                         BrushStyle::Spray, BrushStyle::Calligraphy};
@@ -344,7 +343,8 @@ private:
 ColorWellButton::ColorWellButton(QWidget* parent)
     : QWidget(parent) {
     setObjectName("ColorWell");
-    setFixedSize(40, 40);
+    const auto& t = Theme::tokens();
+    setFixedSize(t.colorWell, t.colorWell);
     setToolTip(ColorWellButton::tr("Left-click: Primary color, right-click: Secondary color"));
     // Right-click picks colour 2 in mousePressEvent; without this the context
     // menu event is left unconsumed and reaches QMainWindow, popping the stock
@@ -363,14 +363,15 @@ void ColorWellButton::paintEvent(QPaintEvent*) {
     const int edge = width() / 3;
     const QRect front(edge, edge, width() - edge, height() - edge);
     const QRect back(0, 0, width() - edge, height() - edge);
+    const auto& t = Theme::tokens();
 
     p.setRenderHint(QPainter::Antialiasing, true);
-    p.setPen(QPen(QColor(0, 0, 0, 70), 1));
+    p.setPen(QPen(t.colorWellOutline, 1));
     p.setBrush(m_secondary);
-    p.drawRoundedRect(back, 3, 3);
-    p.setPen(QPen(QColor(0, 0, 0, 90), 1));
+    p.drawRoundedRect(back, t.radiusSm, t.radiusSm);
+    p.setPen(QPen(t.colorWellOutlineStrong, 1));
     p.setBrush(m_primary);
-    p.drawRoundedRect(front, 3, 3);
+    p.drawRoundedRect(front, t.radiusSm, t.radiusSm);
 }
 
 void ColorWellButton::mousePressEvent(QMouseEvent* ev) {
@@ -401,7 +402,8 @@ void PaletteButton::paintEvent(QPaintEvent*) {
     p.setPen(QPen(m_hover ? Theme::tokens().accent : Theme::tokens().divider,
                   m_hover ? 2 : 1));
     p.setBrush(m_col);
-    p.drawRoundedRect(QRectF(0.5, 0.5, width() - 1.0, height() - 1.0), 2, 2);
+    p.drawRoundedRect(QRectF(0.5, 0.5, width() - 1.0, height() - 1.0),
+                      Theme::tokens().radiusXs, Theme::tokens().radiusXs);
 }
 
 void PaletteButton::mousePressEvent(QMouseEvent* ev) {
@@ -421,8 +423,8 @@ void PaletteButton::leaveEvent(QEvent*) { m_hover = false; update(); }
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     setWindowTitle(tr("WPaint — Untitled"));
-    resize(1280, 720);
-    setMinimumSize(890, 600);
+    resize(Theme::tokens().windowDefaultW, Theme::tokens().windowDefaultH);
+    setMinimumSize(Theme::tokens().windowMinW, Theme::tokens().windowMinH);
     // Explicit rather than inherited: the rail turns this on for its own drag, and
     // a window that only accepts drops because a dock asked for it is a window
     // that stops accepting them if the dock is ever rebuilt without it.
@@ -433,15 +435,28 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
     Layer layer;
     layer.name = tr("Layer 1");
-    layer.image = QImage(kDefaultSize, QImage::Format_ARGB32_Premultiplied);
+    layer.image = QImage(documentSizeFromDefaults(), QImage::Format_ARGB32_Premultiplied);
     // Transparent: the background layer below supplies the white backdrop, so
     // "clear" leaves the backdrop rather than a white plate that hides it.
     layer.image.fill(Qt::transparent);
     m_stack->replaceAll({layer}, 0);
-    m_stack->addBackgroundLayer(Qt::white);
+    m_stack->addBackgroundLayer(Settings::defaultBackground());
 
     m_canvas = new CanvasView(m_stack, m_undo, this);
-    m_canvas->setColors(QColor("#000000"), QColor("#FFFFFF"));
+    m_canvas->setLayerCommandRunner(
+        [this](const QString& text, std::function<void()> mutate) {
+            runLayerCommand(text, std::move(mutate));
+        });
+    m_canvas->setColors(Settings::defaultPrimary(), Settings::defaultSecondary());
+    m_canvas->setBrushSize(Settings::defaultBrushSize());
+    m_canvas->setBrushStyle(static_cast<BrushStyle>(Settings::defaultBrushStyle()));
+    m_canvas->setShapeStyle(static_cast<ShapeStyle>(Settings::defaultShapeStyle()));
+    for (const auto& spec : ToolRegistry::specs()) {
+        if (spec.inShapes && static_cast<int>(spec.id) == Settings::defaultShape()) {
+            m_canvas->setShape(static_cast<ShapeKit::Shape>(spec.id));
+            break;
+        }
+    }
     // A display preference is applied by repainting; nothing about the document
     // itself has to be rebuilt. What the changed-callback has to cover grows as
     // the table does, so it is one function rather than a lambda that only knows
@@ -454,9 +469,15 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     Settings::setChangedCallback([settingsGuard] {
         if (!settingsGuard)
             return;
+        // Preferences changes reach the live theme here, not from the startup
+        // applySettings() call: --dark/--light are applied after load() and
+        // before the window is built, so a startup sync would overwrite the
+        // debug flag with the stored preference.
+        const int pref = qBound(0, Settings::themePreference(), 2);
+        const auto themePref = static_cast<Theme::Pref>(pref);
+        if (Theme::preference() != themePref)
+            Theme::setPreference(themePref);
         settingsGuard->applySettings();
-        // A rebind has to take effect with the dialog still open, or the page
-        // would only be showing you what the next launch would look like.
         settingsGuard->applyShortcuts();
     });
     applySettings();
@@ -605,22 +626,16 @@ void MainWindow::buildActions() {
         a->setShortcut(seq);
         a->setShortcutContext(Qt::WindowShortcut);
     };
-    m_shortcutActions = new QHash<QString, QAction*>;
-    auto bind = [this, &overrideShortcut](QAction* a, const QString& id) {
-        if (const Shortcuts::Entry* e = Shortcuts::find(id)) {
-            overrideShortcut(a, Shortcuts::effective(*e));
-            m_shortcutActions->insert(id, a);
-            // A shortcut only exists while its action belongs to a widget. An
-            // action that was handed to a menu gets that for free -- QMenu adds
-            // every one of its actions to itself, and a menu belongs to the
-            // window -- but the key-only actions are in no menu at all: the
-            // tools, the crop and magnify, the flips and rotates, the brush and
-            // shape galleries, the fill-mode and brush-size cycles. They had a
-            // shortcut set on them and nothing ever ran it, which is why Space
-            // + wheel (an event, not an action) worked and E did not.
-            addAction(a);
-        }
-        return a;
+    auto bind = [this](QAction* a, const QString& id) {
+        // A shortcut only exists while its action belongs to a widget. An
+        // action that was handed to a menu gets that for free -- QMenu adds
+        // every one of its actions to itself, and a menu belongs to the
+        // window -- but the key-only actions are in no menu at all: the
+        // tools, the crop and magnify, the flips and rotates, the brush and
+        // shape galleries, the fill-mode and brush-size cycles. They had a
+        // shortcut set on them and nothing ever ran it, which is why Space
+        // + wheel (an event, not an action) worked and E did not.
+        return registerShortcutAction(a, id, this);
     };
 
     // File
@@ -670,6 +685,7 @@ void MainWindow::buildActions() {
     overrideShortcut(redoAlt, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z));
     Theme::setActionIcon(redoAlt, "redo");
     connect(redoAlt, &QAction::triggered, this, &MainWindow::doRedo);
+    addAction(redoAlt);
     connect(m_undo, &QUndoStack::canUndoChanged, m_undoAction, &QAction::setEnabled);
     connect(m_undo, &QUndoStack::canRedoChanged, m_redoAction, &QAction::setEnabled);
     m_redoAction->setEnabled(false);
@@ -921,30 +937,30 @@ void MainWindow::buildActions() {
     Theme::noteMenuIcons(themeMenu);
     QActionGroup* themeGroup = new QActionGroup(this);
     themeGroup->setExclusive(true);
-    auto* sysThemeAct = themeMenu->addAction(tr("Use System Theme"));
-    sysThemeAct->setCheckable(true);
-    auto* darkThemeAct = themeMenu->addAction(tr("Dark Mode"));
-    darkThemeAct->setCheckable(true);
-    auto* lightThemeAct = themeMenu->addAction(tr("Light Mode"));
-    lightThemeAct->setCheckable(true);
-    themeGroup->addAction(sysThemeAct);
-    themeGroup->addAction(darkThemeAct);
-    themeGroup->addAction(lightThemeAct);
+    m_themeSystemAction = themeMenu->addAction(tr("Use System Theme"));
+    m_themeSystemAction->setCheckable(true);
+    m_themeDarkAction = themeMenu->addAction(tr("Dark Mode"));
+    m_themeDarkAction->setCheckable(true);
+    m_themeLightAction = themeMenu->addAction(tr("Light Mode"));
+    m_themeLightAction->setCheckable(true);
+    themeGroup->addAction(m_themeSystemAction);
+    themeGroup->addAction(m_themeDarkAction);
+    themeGroup->addAction(m_themeLightAction);
 
     const Theme::Pref pref = Theme::preference();
     QAction* currentTheme =
-        pref == Theme::Pref::System ? sysThemeAct
-        : pref == Theme::Pref::Dark ? darkThemeAct
-                                    : lightThemeAct;
+        pref == Theme::Pref::System ? m_themeSystemAction
+        : pref == Theme::Pref::Dark ? m_themeDarkAction
+                                    : m_themeLightAction;
     currentTheme->setChecked(true);
 
-    connect(sysThemeAct, &QAction::triggered, this, [this] {
+    connect(m_themeSystemAction, &QAction::triggered, this, [this] {
         setThemePreference(Theme::Pref::System);
     });
-    connect(darkThemeAct, &QAction::triggered, this, [this] {
+    connect(m_themeDarkAction, &QAction::triggered, this, [this] {
         setThemePreference(Theme::Pref::Dark);
     });
-    connect(lightThemeAct, &QAction::triggered, this, [this] {
+    connect(m_themeLightAction, &QAction::triggered, this, [this] {
         setThemePreference(Theme::Pref::Light);
     });
 
@@ -1195,7 +1211,7 @@ auto* selBtn = toolButtonFor(ToolId::Select);
 
         m_paletteHost = new QWidget(this);
         m_paletteHost->setObjectName("PaletteHost");
-        m_paletteHost->setFixedHeight(2 * kPaletteSize + 2);
+        m_paletteHost->setFixedHeight(2 * Theme::tokens().paletteSwatch + 2);
         buildPaletteGrid();
 
         // auto* wheelBtn = new QToolButton(this);
@@ -1313,7 +1329,7 @@ QWidget* MainWindow::toolCluster(const QString& caption,
     cap->setAlignment(Qt::AlignHCenter);
 
     // Reserve a uniform two-row slot so single-item clusters match the rest.
-    host->setMinimumHeight(2 * t.toolbarBtn + 2 + t.captionH + 2 + 8);
+    host->setMinimumHeight(2 * t.toolbarBtn + 2 + t.captionH + 2 + t.gap * 2);
 
     v->addWidget(rows);
     v->addWidget(cap);
@@ -1323,7 +1339,7 @@ QWidget* MainWindow::toolCluster(const QString& caption,
 QWidget* MainWindow::divider() {
     auto* d = new QWidget(this);
     d->setObjectName("ToolbarDivider");
-    d->setFixedWidth(1);
+    d->setFixedWidth(Theme::tokens().dividerW);
     d->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
     return d;
 }
@@ -1677,29 +1693,38 @@ void MainWindow::buildDocks() {
 // The rail's own Ctrl+C / X / V. Scoped to the panel so they cannot fight the
 // image clipboard: the same three keys mean "copy the picture" everywhere else
 // in the app, and a shortcut that changed meaning depending on which widget
-// last had focus would be worse than no shortcut at all.
+// last had focus would be worse than no shortcut at all. They use the same
+// Shortcuts ids as the Edit menu (so rebinding still reaches both) and the same
+// registration path, with the scope narrowed to the panel.
 void MainWindow::buildLayerClipboardActions() {
-    auto scoped = [this](const QString& text, const QKeySequence& keys,
+    auto scoped = [this](const QString& text, const char* id,
                          const std::function<void()>& fn) {
         auto* a = new QAction(text, this);
-        a->setShortcut(keys);
-        a->setShortcutContext(Qt::WidgetWithChildrenShortcut);
         connect(a, &QAction::triggered, this, fn);
-        m_layersPanel->addAction(a);
-        return a;
+        return registerShortcutAction(a, QString::fromLatin1(id), m_layersPanel);
     };
-    scoped(tr("Copy layers"), QKeySequence(QKeySequence::Copy),
+    scoped(tr("Copy layers"), "edit.copy",
            [this] { copyLayers(m_layersPanel->selectedIndices(), false); });
-    scoped(tr("Cut layers"), QKeySequence(QKeySequence::Cut),
+    scoped(tr("Cut layers"), "edit.cut",
            [this] { copyLayers(m_layersPanel->selectedIndices(), true); });
     m_pasteAboveAction =
-        scoped(tr("Paste layers above"), QKeySequence(QKeySequence::Paste),
-               [this] { pasteLayers(true); });
-    m_pasteBelowAction =
-        scoped(tr("Paste layers below"), QKeySequence(QKeySequence::Paste),
-               [this] { pasteLayers(false); });
-    m_pasteAboveAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
-    m_pasteBelowAction->setEnabled(false);
+        scoped(tr("Paste layers above"), "edit.paste", [this] { pasteLayers(true); });
+    m_pasteAboveAction->setEnabled(false);
+    scoped(tr("Rename layer"), "layer.rename", [this] {
+        QList<int> sel = m_layersPanel->selectedIndices();
+        if (sel.isEmpty()) {
+            const int active = m_stack->activeIndex();
+            if (active >= 0)
+                sel << active;
+        }
+        if (sel.isEmpty())
+            return;
+        const int last = m_layersPanel->lastSelectedIndex();
+        const int target = last >= 0 && sel.contains(last) ? last : sel.first();
+        if (target >= 0 && target < m_stack->count() &&
+            !m_stack->layerAt(target).isBackground)
+            m_layersPanel->beginRenameAt(target);
+    });
 }
 
 // The rail's context menu. One menu for both cases, because the operations are
@@ -1716,15 +1741,12 @@ void MainWindow::showLayerContextMenu(const QList<int>& selection, const QPoint&
     QMenu menu(this);
     Theme::noteMenuIcons(&menu);
     QAction* copyA = menu.addAction(tr("Copy"));
-    copyA->setShortcut(QKeySequence(QKeySequence::Copy));
     QAction* cutA = menu.addAction(tr("Cut"));
-    cutA->setShortcut(QKeySequence(QKeySequence::Cut));
     menu.addSeparator();
     QAction* pasteAbove = menu.addAction(tr("Paste Above"));
     QAction* pasteBelow = menu.addAction(tr("Paste Below"));
     menu.addSeparator();
     QAction* renameA = menu.addAction(tr("Rename"));
-    renameA->setShortcut(Qt::Key_F2);
     QAction* groupA = menu.addAction(tr("Group Layers"));
     menu.addSeparator();
     QAction* mergeDownA = menu.addAction(tr("Merge Down"));
@@ -1792,10 +1814,8 @@ void MainWindow::copyLayers(const QList<int>& selection, bool cut) {
     // refuses and the user cannot see. It is not a layer, so it does not copy.
     m_layerClipboard.removeIf([](const Layer& l) { return l.isBackground; });
     m_layerClipboard.removeIf([](const Layer& l) { return l.isFolder; });
-    if (m_pasteAboveAction) {
+    if (m_pasteAboveAction)
         m_pasteAboveAction->setEnabled(!m_layerClipboard.isEmpty());
-        m_pasteBelowAction->setEnabled(!m_layerClipboard.isEmpty());
-    }
     if (cut)
         removeLayers(selection);
 }
@@ -1850,7 +1870,7 @@ void MainWindow::buildStatusBar() {
     m_zoomSlider = new FluentSlider(Qt::Horizontal);
     m_zoomSlider->setRange(20, 800);
     m_zoomSlider->setValue(100);
-    m_zoomSlider->setFixedWidth(140);
+    m_zoomSlider->setFixedWidth(Theme::tokens().zoomSliderW);
     connect(m_zoomSlider, &QSlider::valueChanged, this, [this](int v) {
         if (m_zooming) return;
         m_canvas->setZoom(v / 100.0);
@@ -2040,7 +2060,7 @@ void MainWindow::buildPaletteGrid() {
         Settings::palettePreset(), Settings::paletteCustom());
     for (int i = 0; i < colors.size(); ++i) {
         const QColor col = colors.at(i);
-        auto* b = new PaletteButton(col, kPaletteSize, m_paletteHost);
+        auto* b = new PaletteButton(col, Theme::tokens().paletteSwatch, m_paletteHost);
         connect(b, &PaletteButton::clicked, this, [this, col] {
             m_canvas->setColors(col, m_canvas->secondary());
             syncColorWell();
@@ -2053,15 +2073,25 @@ void MainWindow::buildPaletteGrid() {
     }
 }
 
+QAction* MainWindow::registerShortcutAction(QAction* a, const QString& id,
+                                            QWidget* owner) {
+    if (const Shortcuts::Entry* e = Shortcuts::find(id)) {
+        a->setShortcut(Shortcuts::effective(*e));
+        a->setShortcutContext(owner == this ? Qt::WindowShortcut
+                                            : Qt::WidgetWithChildrenShortcut);
+        m_shortcutActions.append({id, a});
+        if (owner)
+            owner->addAction(a);
+    }
+    return a;
+}
+
 void MainWindow::applyShortcuts() {
-    if (!m_shortcutActions)
-        return;
-    for (auto it = m_shortcutActions->constBegin(); it != m_shortcutActions->constEnd();
-         ++it) {
-        const Shortcuts::Entry* e = Shortcuts::find(it.key());
+    for (const auto& binding : m_shortcutActions) {
+        const Shortcuts::Entry* e = Shortcuts::find(binding.first);
         if (!e)
             continue;
-        it.value()->setShortcut(Shortcuts::effective(*e));
+        binding.second->setShortcut(Shortcuts::effective(*e));
     }
 }
 
@@ -2070,12 +2100,28 @@ void MainWindow::applySettings() {
     m_canvas->setBoundaryHandlesEnabled(Settings::showBoundaryHandles());
     m_undo->setUndoLimit(Settings::undoLimit());
     m_canvas->update();
+    const int themePref = qBound(0, Settings::themePreference(), 2);
+    const auto pref = static_cast<Theme::Pref>(themePref);
+    if (m_themeSystemAction) {
+        m_themeSystemAction->setChecked(pref == Theme::Pref::System);
+        m_themeDarkAction->setChecked(pref == Theme::Pref::Dark);
+        m_themeLightAction->setChecked(pref == Theme::Pref::Light);
+    }
     if (m_boundaryHandlesAction)
         m_boundaryHandlesAction->setChecked(Settings::showBoundaryHandles());
 }
 
 QSize MainWindow::documentSizeFromDefaults() const {
     const QString spec = Settings::defaultCanvasSize();
+    // "Keep the last size used" is stored as an empty pair and means the
+    // current document's size, which is the most recent size the user worked
+    // with. It used to fall back to 400×400 because the empty string failed to
+    // parse and nothing ever recorded a last size.
+    if (spec.isEmpty()) {
+        if (m_stack && !m_stack->size().isEmpty())
+            return m_stack->size();
+        return kDefaultSize;
+    }
     const QStringList parts = spec.split(QLatin1Char('x'), Qt::SkipEmptyParts);
     if (parts.size() != 2)
         return kDefaultSize;
@@ -2111,14 +2157,11 @@ void MainWindow::newDocument() {
     m_canvas->setBrushSize(Settings::defaultBrushSize());
     m_canvas->setBrushStyle(static_cast<BrushStyle>(Settings::defaultBrushStyle()));
     m_canvas->setShapeStyle(static_cast<ShapeStyle>(Settings::defaultShapeStyle()));
-    if (Settings::defaultShape() > 0) {
-        int seen = 0;
-        for (const auto& s : ToolRegistry::specs()) {
-            if (!s.inShapes) continue;
-            if (seen++ == Settings::defaultShape()) {
-                m_canvas->setShape(static_cast<ShapeKit::Shape>(s.id));
-                break;
-            }
+    const int wantShape = Settings::defaultShape();
+    for (const auto& s : ToolRegistry::specs()) {
+        if (s.inShapes && static_cast<int>(s.id) == wantShape) {
+            m_canvas->setShape(static_cast<ShapeKit::Shape>(s.id));
+            break;
         }
     }
     syncColorWell();
@@ -2464,6 +2507,13 @@ void MainWindow::buildLayerActions(
         runLayerCommand(tr("Duplicate layer"), [this, at] {
             Layer copy = m_stack->layerAt(at);
             copy.name = m_stack->nextName(copy.name);
+            if (copy.isFolder) {
+                // A duplicate is a fresh folder, not a second header claiming the
+                // source folder's children.
+                copy.childCount = 0;
+                copy.folded = false;
+                copy.image = QImage();
+            }
             m_stack->addLayer(at, copy);
             m_stack->setActiveIndex(at);
         });
@@ -2484,11 +2534,18 @@ void MainWindow::buildLayerActions(
     add(tr("Focus the layer below"), "layer.below", [this, focus] { focus(1); });
     auto move = [this](int delta) {
         const int at = m_stack->activeIndex();
-        const int next = at + delta;
-        if (at < 0 || next < 0 || next >= m_stack->count())
+        if (at < 0 || at >= m_stack->count())
             return;
-        runLayerCommand(tr("Move layer"), [this, at, next] { m_stack->moveLayer(at, next); });
-        m_layersPanel->setActiveLayer(next);
+        const int count = m_stack->spanOf(at).size();
+        const int to = delta < 0 ? at - 1 : at + count + 1;
+        if (!m_stack->canMoveSpan(at, count, to, false))
+            return;
+        int landed = -1;
+        runLayerCommand(tr("Move layer"), [this, at, count, to, &landed] {
+            landed = m_stack->moveSpan(at, count, to, false);
+        });
+        if (landed >= 0)
+            m_layersPanel->setActiveLayer(landed);
     };
     add(tr("Move the layer up"), "layer.moveUp", [this, move] { move(-1); });
     add(tr("Move the layer down"), "layer.moveDown", [this, move] { move(1); });

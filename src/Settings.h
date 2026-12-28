@@ -104,8 +104,10 @@ struct SettingsValues {
     // ---- colour palette ----
     // Index into PalettePresets::all(); the last entry means "the user's own".
     int palettePreset = 0;
-    // Always 20 entries, in the same 10x2 order the toolbar grid uses.
-    QVector<QColor> paletteCustom;
+    // Always 20 entries, in the same 10x2 order the toolbar grid uses. The
+    // default is twenty whites, not an empty vector, so resetDefaults() cannot
+    // leave a live custom palette with no swatches until the next launch.
+    QVector<QColor> paletteCustom = QVector<QColor>(20, QColor(Qt::white));
 
     // ---- shortcuts ----
     // Action id -> key sequence text. Only the *overrides* live here: a missing

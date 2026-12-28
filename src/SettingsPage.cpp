@@ -2,6 +2,7 @@
 #include "SettingsRow.h"
 #include "ShortcutEdit.h"
 #include "Shortcuts.h"
+#include "Settings.h"
 #include "Theme.h"
 
 #include <QCheckBox>
@@ -39,7 +40,7 @@ SettingsPage::SettingsPage(QWidget* parent) : QWidget(parent) {
     m_filter->setObjectName("SettingsFilter");
     m_filter->setPlaceholderText(tr("Search the keys"));
     m_filter->setClearButtonEnabled(true);
-    m_filter->setMaximumWidth(280);
+    m_filter->setMaximumWidth(Theme::tokens().settingsFilterW);
     tools->addWidget(m_filter);
     m_gestures = new QCheckBox(tr("Show gestures that cannot be rebound"), this);
     m_gestures->setChecked(true);
@@ -71,7 +72,30 @@ SettingsPage::SettingsPage(QWidget* parent) : QWidget(parent) {
     rebuild();
 }
 
-void SettingsPage::reload() { rebuild(); }
+void SettingsPage::reload() {
+    m_overrides = Settings::shortcuts();
+    rebuild();
+}
+
+void SettingsPage::loadOverrides(const QMap<QString, QString>& overrides) {
+    m_overrides = overrides;
+    rebuild();
+}
+
+QKeySequence SettingsPage::effectiveFor(const Shortcuts::Entry& e,
+                                        QString* outGesture) const {
+    return Shortcuts::effective(e, m_overrides, outGesture);
+}
+
+void SettingsPage::stageOverride(const QString& id, const QString& sequence) {
+    const Shortcuts::Entry* e = Shortcuts::find(id);
+    if (!e || e->isGesture)
+        return;
+    if (sequence.isEmpty() || sequence == QLatin1String(e->sequence))
+        m_overrides.remove(id);
+    else
+        m_overrides.insert(id, sequence);
+}
 
 void SettingsPage::rebuild() {
     // Rebuilding rather than hiding: a row is four widgets and three lambdas,
@@ -129,7 +153,7 @@ QWidget* SettingsPage::buildRow(const Shortcuts::Entry* e) {
 
     auto* edit = new ShortcutEdit(row);
     QString gestureText;
-    const QKeySequence seq = Shortcuts::effective(*e, &gestureText);
+    const QKeySequence seq = effectiveFor(*e, &gestureText);
     edit->setSequence(seq);
     if (e->isGesture) {
         edit->setGesture(true);
@@ -144,7 +168,7 @@ QWidget* SettingsPage::buildRow(const Shortcuts::Entry* e) {
     reset->setProperty("wpFlat", 1);
     // Only a row that has been changed needs a way back, and fifty always-present
     // Reset buttons is noise.
-    const bool modified = !e->isGesture && !Shortcuts::overrideFor(id).isEmpty();
+    const bool modified = !e->isGesture && m_overrides.contains(id);
     reset->setVisible(modified);
     row->addControl(reset);
 
@@ -156,7 +180,8 @@ QWidget* SettingsPage::buildRow(const Shortcuts::Entry* e) {
 
     connect(edit, &ShortcutEdit::sequenceCaptured, this,
             [this, id, warning, reset, edit](const QKeySequence& captured) {
-                const QList<QString> taken = Shortcuts::conflictsWith(captured, id);
+                const QList<QString> taken =
+                    Shortcuts::conflictsWith(captured, id, m_overrides);
                 if (!taken.isEmpty()) {
                     const Shortcuts::Entry* other = Shortcuts::find(taken.first());
                     warning->setText(
@@ -165,18 +190,19 @@ QWidget* SettingsPage::buildRow(const Shortcuts::Entry* e) {
                     warning->show();
                     const Shortcuts::Entry* self = Shortcuts::find(id);
                     if (self)
-                        edit->setSequence(Shortcuts::effective(*self));
+                        edit->setSequence(effectiveFor(*self));
                     return;
                 }
                 warning->hide();
-                Shortcuts::setOverride(id, Shortcuts::toText(captured));
-                reset->setVisible(!captured.isEmpty());
+                stageOverride(id, Shortcuts::toText(captured));
+                reset->setVisible(m_overrides.contains(id));
             });
 
     connect(reset, &QToolButton::clicked, this, [this, id, edit, warning, reset] {
-        Shortcuts::setOverride(id, QString());
         const Shortcuts::Entry* entry = Shortcuts::find(id);
-        edit->setSequence(entry ? Shortcuts::effective(*entry) : QKeySequence());
+        if (entry && !entry->isGesture)
+            m_overrides.remove(id);
+        edit->setSequence(entry ? effectiveFor(*entry) : QKeySequence());
         warning->hide();
         reset->hide();
     });

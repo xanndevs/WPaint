@@ -3,6 +3,7 @@
 #include "Shortcuts.h"
 
 #include <QHash>
+#include <QMap>
 #include <QWidget>
 
 class QCheckBox;
@@ -24,8 +25,14 @@ public:
 
     // Re-read every row from the table.
     void reload();
+    // Replace the working override map (used when the dialog stages defaults).
+    void loadOverrides(const QMap<QString, QString>& overrides);
+    // The staged overrides; the dialog writes these on accept.
+    QMap<QString, QString> overrides() const { return m_overrides; }
 
 private:
+    QKeySequence effectiveFor(const Shortcuts::Entry& e, QString* outGesture = nullptr) const;
+    void stageOverride(const QString& id, const QString& sequence);
     struct Row {
         ShortcutEdit* edit = nullptr;
         QToolButton* reset = nullptr;
@@ -38,4 +45,5 @@ private:
     QWidget* m_body = nullptr;
     QVBoxLayout* m_bodyLayout = nullptr;
     QHash<QString, Row> m_rows;
+    QMap<QString, QString> m_overrides;
 };

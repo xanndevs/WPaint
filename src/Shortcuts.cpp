@@ -12,7 +12,7 @@ using namespace Shortcuts;
 const QList<Entry> kEntries = {
     // ---- File ----
     {"file.new", Group::File, QT_TRANSLATE_NOOP("Shortcuts", "New"), "Ctrl+N", nullptr},
-    {"file.newWindow", Group::File, QT_TRANSLATE_NOOP("Shortcuts", "New Window"), "Ctrl+Shift+N", nullptr},
+    {"file.newWindow", Group::File, QT_TRANSLATE_NOOP("Shortcuts", "New Window"), "Ctrl+Alt+N", nullptr},
     {"file.open", Group::File, QT_TRANSLATE_NOOP("Shortcuts", "Open..."), "Ctrl+O", nullptr},
     {"file.save", Group::File, QT_TRANSLATE_NOOP("Shortcuts", "Save"), "Ctrl+S", nullptr},
     {"file.saveAs", Group::File, QT_TRANSLATE_NOOP("Shortcuts", "Save as..."), "Ctrl+Shift+S", nullptr},
@@ -74,6 +74,7 @@ const QList<Entry> kEntries = {
     {"layer.below", Group::Layers, QT_TRANSLATE_NOOP("Shortcuts", "Focus the layer below"), "Alt+Down", nullptr},
     {"layer.add", Group::Layers, QT_TRANSLATE_NOOP("Shortcuts", "Add a layer"), "Ctrl+Shift+N", nullptr},
     {"layer.duplicate", Group::Layers, QT_TRANSLATE_NOOP("Shortcuts", "Duplicate the layer"), "Ctrl+Shift+D", nullptr},
+    {"layer.rename", Group::Layers, QT_TRANSLATE_NOOP("Shortcuts", "Rename the layer"), "F2", nullptr},
     {"layer.moveUp", Group::Layers, QT_TRANSLATE_NOOP("Shortcuts", "Move the layer up"), "Ctrl+Shift+Up", nullptr},
     {"layer.moveDown", Group::Layers, QT_TRANSLATE_NOOP("Shortcuts", "Move the layer down"), "Ctrl+Shift+Down", nullptr},
 
@@ -89,7 +90,10 @@ const QList<Entry> kEntries = {
     {"gesture.nudge10", Group::Navigation, QT_TRANSLATE_NOOP("Shortcuts", "Nudge by ten pixels"), "",
      QT_TRANSLATE_NOOP("Shortcuts", "Shift + arrow keys"), true},
     {"gesture.sketch", Group::Navigation, QT_TRANSLATE_NOOP("Shortcuts", "Draw with the keyboard"), "",
-     QT_TRANSLATE_NOOP("Shortcuts", "Space + arrow keys"), true},
+     QT_TRANSLATE_NOOP("Shortcuts", "Space + arrow keys (no selection)"), true},
+    {"gesture.selectionOutline", Group::Navigation,
+     QT_TRANSLATE_NOOP("Shortcuts", "Move only the selection outline"), "",
+     QT_TRANSLATE_NOOP("Shortcuts", "Space + arrows with a selection"), true},
     {"gesture.square", Group::Navigation, QT_TRANSLATE_NOOP("Shortcuts", "Square a shape drag"), "",
      QT_TRANSLATE_NOOP("Shortcuts", "Shift + drag"), true},
     {"gesture.fromCentre", Group::Navigation, QT_TRANSLATE_NOOP("Shortcuts", "Grow a shape from its centre"), "",
@@ -171,12 +175,17 @@ bool fromText(const QString& text, QKeySequence& out) {
 }
 
 QKeySequence effective(const Entry& e, QString* outGesture) {
+    return effective(e, Settings::shortcuts(), outGesture);
+}
+
+QKeySequence effective(const Entry& e, const QMap<QString, QString>& overrides,
+                       QString* outGesture) {
     if (e.isGesture) {
         if (outGesture)
             *outGesture = QCoreApplication::translate("Shortcuts", e.gesture);
         return {};
     }
-    const QString over = overrideFor(QLatin1String(e.id));
+    const QString over = overrides.value(QLatin1String(e.id));
     if (over.isEmpty()) {
         if (outGesture)
             outGesture->clear();
@@ -194,6 +203,11 @@ QString describe(const QKeySequence& seq) {
 }
 
 QList<QString> conflictsWith(const QKeySequence& seq, const QString& exceptId) {
+    return conflictsWith(seq, exceptId, Settings::shortcuts());
+}
+
+QList<QString> conflictsWith(const QKeySequence& seq, const QString& exceptId,
+                             const QMap<QString, QString>& overrides) {
     QList<QString> out;
     if (seq.isEmpty())
         return out;
@@ -202,7 +216,7 @@ QList<QString> conflictsWith(const QKeySequence& seq, const QString& exceptId) {
             continue;
         if (QLatin1String(e.id) == exceptId)
             continue;
-        if (effective(e) == seq)
+        if (effective(e, overrides) == seq)
             out << QLatin1String(e.id);
     }
     return out;

@@ -44,6 +44,8 @@ void setOverride(const QString& id, const QString& sequence);
 // an empty sequence for a gesture, and for a gesture `*outGesture` is set to
 // the text the Shortcuts page shows instead.
 QKeySequence effective(const Entry& e, QString* outGesture = nullptr);
+QKeySequence effective(const Entry& e, const QMap<QString, QString>& overrides,
+                       QString* outGesture = nullptr);
 
 // Human-readable form, or an em dash when unbound. Stored as text rather than as
 // a QKeySequence because QKeySequence::Preferences is empty on this platform,
@@ -53,6 +55,8 @@ QString describe(const QKeySequence& seq);
 // Every id currently bound to `seq`, excluding `exceptId`. Used to tell the user
 // a binding is already taken rather than silently stealing it.
 QList<QString> conflictsWith(const QKeySequence& seq, const QString& exceptId);
+QList<QString> conflictsWith(const QKeySequence& seq, const QString& exceptId,
+                             const QMap<QString, QString>& overrides);
 
 // A text sequence round-trips through QKeySequence, so an override written by an
 // older build and a default written today compare equal as strings.

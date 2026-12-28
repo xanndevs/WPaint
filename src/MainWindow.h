@@ -6,8 +6,10 @@
 #include <QColor>
 #include <QHash>
 #include <QImage>
+#include <QList>
 #include <QMainWindow>
 #include <QMimeData>
+#include <QPair>
 #include <QString>
 
 #include <functional>
@@ -121,6 +123,7 @@ private:
     // Re-read every binding from the table; called when the Shortcuts page
     // changes one, so a rebind takes effect without a restart.
     void applyShortcuts();
+    QAction* registerShortcutAction(QAction* a, const QString& id, QWidget* owner);
     void buildPaletteGrid();
     void buildLayerActions(const std::function<QAction*(QAction*, const QString&)>& bind);
     void setThemePreference(Theme::Pref pref);
@@ -256,7 +259,10 @@ private:
     CanvasView* m_canvas;
     QScrollArea* m_scrollArea;
     QAction* m_boundaryHandlesAction = nullptr;
-    QHash<QString, QAction*>* m_shortcutActions = nullptr;
+    QAction* m_themeSystemAction = nullptr;
+    QAction* m_themeDarkAction = nullptr;
+    QAction* m_themeLightAction = nullptr;
+    QList<QPair<QString, QAction*>> m_shortcutActions;
     // The image transforms live here as well as in actions, because the toolbar
     // buttons and the keyboard must call the same code: two copies of a rotate
     // is how a shortcut ends up doing something subtly different from its button.
@@ -266,7 +272,6 @@ private:
     QWidget* m_paletteHost = nullptr;
     FluentToast* m_toast = nullptr;
     QAction* m_pasteAboveAction = nullptr;
-    QAction* m_pasteBelowAction = nullptr;
     // Layers copied or cut in the rail, in rail order. Separate from the image
     // clipboard on purpose: pasting a picture and pasting five layers are
     // different acts and must not share a buffer.
