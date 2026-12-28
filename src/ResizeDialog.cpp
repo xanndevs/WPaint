@@ -1,4 +1,5 @@
 #include "ResizeDialog.h"
+#include "Theme.h"
 
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -16,7 +17,7 @@ ResizeDialog::ResizeDialog(const QSize& documentSize,
     : QDialog(parent), m_doc(documentSize), m_selectionSize(selectionSize) {
     setWindowTitle(tr("Resize and Rotate"));
     setModal(true);
-    setMinimumWidth(340);
+    setMinimumWidth(Theme::tokens().resizeDialogMinW);
 
     auto* targetBox = new QGroupBox("Resize", this);
 

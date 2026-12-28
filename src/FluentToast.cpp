@@ -7,10 +7,6 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
-namespace {
-constexpr int kRowGap = 8;
-}
-
 FluentToast::FluentToast(QWidget* parent) : QWidget(parent) {
     setAttribute(Qt::WA_TransparentForMouseEvents, true);
     setObjectName("FluentToast");
@@ -82,17 +78,17 @@ void FluentToast::relayout() {
         wanted = qMax(wanted, card->sizeHint().width());
         y += card->sizeHint().height();
         if (card != cards.first())
-            y += kRowGap;
+            y += t.toastRowGap;
     }
     if (wanted > 0 && y > 0)
         resize(wanted, y);
     y = 0;
     for (QWidget* card : cards) {
         card->setGeometry(0, y, qMax(0, wanted - 1), card->sizeHint().height());
-        y += card->height() + kRowGap;
+        y += card->height() + t.toastRowGap;
     }
     move(window ? (window->width() - wanted) / 2 : 0,
-         window ? qMax(0, window->height() - y + kRowGap - t.pad * 3) : 0);
+         window ? qMax(0, window->height() - y + t.toastRowGap - t.pad * 3) : 0);
     update();
 }
 

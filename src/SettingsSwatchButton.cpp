@@ -8,7 +8,7 @@ ColorSwatchButton::ColorSwatchButton(const QColor& color, const QString& title,
                                      QWidget* parent)
     : QWidget(parent), m_color(color) {
     setObjectName("SettingsSwatch");
-    setFixedSize(48, 28);
+    setFixedSize(Theme::tokens().settingsSwatchW, Theme::tokens().settingsSwatchH);
     setCursor(Qt::PointingHandCursor);
     setToolTip(title);
 }

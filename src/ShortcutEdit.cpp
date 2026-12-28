@@ -1,5 +1,6 @@
 #include "ShortcutEdit.h"
 #include "Shortcuts.h"
+#include "Theme.h"
 
 #include <QKeyEvent>
 
@@ -9,7 +10,7 @@ ShortcutEdit::ShortcutEdit(QWidget* parent) : QLineEdit(parent) {
     setAlignment(Qt::AlignCenter);
     setCursor(Qt::PointingHandCursor);
     setContextMenuPolicy(Qt::NoContextMenu);
-    setMinimumWidth(120);
+    setMinimumWidth(Theme::tokens().shortcutCapMinW);
 }
 
 void ShortcutEdit::setSequence(const QKeySequence& seq) {

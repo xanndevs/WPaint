@@ -13,7 +13,7 @@ void FluentCombo::paintEvent(QPaintEvent* ev) {
 
     const auto& t = Theme::tokens();
     const int glyph = t.caretGlyph;
-    const int dropW = 22;
+    const int dropW = t.comboDropW;
     const QRectF drop(width() - dropW, 0, dropW, height());
     // Drawn rather than styled for the same reason as the switch: the glyph has
     // to be the tinted icon, and a QSS image is baked at its marker colour.

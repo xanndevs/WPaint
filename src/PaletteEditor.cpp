@@ -30,7 +30,8 @@ PaletteEditor::PaletteEditor(QWidget* parent) : QWidget(parent) {
     grid->setAlignment(Qt::AlignLeft | Qt::AlignTop);
     for (int i = 0; i < PalettePresets::kCount; ++i) {
         auto* swatch = new ColorSwatchButton(QColor(Qt::white), tr("Swatch %1").arg(i + 1), this);
-        swatch->setFixedSize(28, 28);
+        swatch->setFixedSize(Theme::tokens().swatchEditorSize,
+                             Theme::tokens().swatchEditorSize);
         connect(swatch, &ColorSwatchButton::picked, swatch, [this, swatch, i] {
             const QColor chosen = QColorDialog::getColor(swatch->color(), swatch,
                                                          tr("Swatch %1").arg(i + 1));

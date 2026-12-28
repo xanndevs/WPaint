@@ -97,7 +97,7 @@ PalettePresetCombo::PalettePresetCombo(QWidget* parent) : QComboBox(parent) {
     setSizeAdjustPolicy(QComboBox::AdjustToContents);
     setMaxVisibleItems(8);
     // Wide enough for the name plus the whole strip, since both are on the row.
-    setMinimumWidth(320);
+    setMinimumWidth(Theme::tokens().paletteComboMinW);
 }
 
 void PalettePresetCombo::paintEvent(QPaintEvent* ev) {
@@ -109,9 +109,9 @@ void PalettePresetCombo::paintEvent(QPaintEvent* ev) {
                             : QVector<QColor>();
     // Clear the drop-down area first: the base paint leaves the text and the
     // chevron there, and the strip has to go between them.
-    const int dropW = 22;
-    QPainter p(this);
     const auto& t = Theme::tokens();
+    const int dropW = t.comboDropW;
+    QPainter p(this);
     p.fillRect(width() - dropW - t.pad * 2, 0, dropW + t.pad * 2 - 2, height(),
                palette().color(QPalette::Base));
     paintStrip(&p, colors, QRect(t.pad * 2, 0, width() - dropW - t.pad * 3, height()));

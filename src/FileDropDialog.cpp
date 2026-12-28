@@ -12,7 +12,7 @@ FileDropDialog::FileDropDialog(const QString& fileName, QWidget* parent) : QDial
     setWindowTitle(tr("An image was dropped"));
     setModal(true);
     setObjectName("FileDropDialog");
-    setMinimumWidth(420);
+    setMinimumWidth(Theme::tokens().fileDropMinW);
 
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(Theme::tokens().pad * 2, Theme::tokens().pad * 2,

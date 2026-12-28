@@ -1,4 +1,5 @@
 #include "ColorDialog.h"
+#include "Theme.h"
 
 #include <QDialogButtonBox>
 #include <QGridLayout>
@@ -13,16 +14,15 @@
 
 #include <functional>
 
-constexpr int kSide = 200;
-constexpr int kHueH = 22;
-
 // Interactive SV (saturation/value) square + hue bar. Keeps its own HSV and
 // reports changes through a plain callback (no Qt meta-object needed).
 class RgbHsvPicker : public QWidget {
 public:
     explicit RgbHsvPicker(QWidget* parent = nullptr) : QWidget(parent) {
         setMouseTracking(true);
-        setFixedSize(kSide + 8, kSide + kHueH + 14);
+        const auto& t = Theme::tokens();
+        setFixedSize(t.colorPickerSide + t.gap * 2,
+                     t.colorPickerSide + t.colorPickerHueH + t.gap * 2 + t.pad);
         m_h = 0;
         m_s = 0;
         m_v = 255;
@@ -45,7 +45,12 @@ protected:
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing, true);
-        const QRectF sv(4, 4, kSide, kSide);
+        const auto& t = Theme::tokens();
+        const int side = t.colorPickerSide;
+        const int hueH = t.colorPickerHueH;
+        const int pad = t.gap;
+        const int hueTop = side + t.pad * 2;
+        const QRectF sv(pad, pad, side, side);
 
         QLinearGradient horiz(sv.topLeft(), sv.topRight());
         horiz.setColorAt(0.0, Qt::white);
@@ -57,31 +62,32 @@ protected:
         vert.setColorAt(1.0, QColor(0, 0, 0, 255));
         p.fillRect(sv, vert);
 
-        p.setPen(QColor(0, 0, 0, 90));
+        p.setPen(QPen(t.canvasBorder, 1));
         p.drawRect(sv);
 
-        const QPointF sx(sv.left() + kSide * (m_s / 255.0),
-                         sv.top() + kSide * (1.0 - m_v / 255.0));
-        p.setPen(Qt::white);
+        const QPointF sx(sv.left() + side * (m_s / 255.0),
+                         sv.top() + side * (1.0 - m_v / 255.0));
+        const qreal handleR = t.gap + 1;
+        p.setPen(QPen(t.handle, 1));
         p.setBrush(Qt::NoBrush);
-        p.drawEllipse(sx, 5, 5);
-        p.setPen(QColor(0, 0, 0, 160));
-        p.drawEllipse(sx, 5.5, 5.5);
+        p.drawEllipse(sx, handleR, handleR);
+        p.setPen(QPen(t.handleOutline, 1));
+        p.drawEllipse(sx, handleR + 0.5, handleR + 0.5);
 
-        const QRectF hueBar(4, kSide + 12, kSide, kHueH);
+        const QRectF hueBar(pad, hueTop, side, hueH);
         QLinearGradient hueGrad(hueBar.topLeft(), hueBar.topRight());
         for (int i = 0; i <= 6; ++i) {
             const int deg = i * 60;
             hueGrad.setColorAt(i / 6.0, QColor::fromHsv(deg, 255, 255));
         }
         p.fillRect(hueBar, hueGrad);
-        p.setPen(QColor(0, 0, 0, 90));
+        p.setPen(QPen(t.canvasBorder, 1));
         p.drawRect(hueBar);
 
-        const qreal hx = hueBar.left() + kSide * (m_h / 359.0);
-        p.setPen(Qt::white);
+        const qreal hx = hueBar.left() + side * (m_h / 359.0);
+        p.setPen(QPen(t.handle, 1));
         p.drawLine(QPointF(hx, hueBar.top()), QPointF(hx, hueBar.bottom()));
-        p.setPen(QColor(0, 0, 0, 160));
+        p.setPen(QPen(t.handleOutline, 1));
         p.drawLine(QPointF(hx + 1, hueBar.top() + 1),
                    QPointF(hx + 1, hueBar.bottom() - 1));
     }
@@ -105,9 +111,14 @@ protected:
 
 private:
     void pick(const QPoint& pos) {
+        const auto& t = Theme::tokens();
+        const int side = t.colorPickerSide;
+        const int hueH = t.colorPickerHueH;
+        const int pad = t.gap;
+        const int hueTop = side + t.pad * 2;
         // hue bar
-        if (pos.y() >= kSide + 12 && pos.y() <= kSide + 12 + kHueH) {
-            const int h = qBound(0, int((pos.x() - 4) * 360.0 / kSide), 359);
+        if (pos.y() >= hueTop && pos.y() <= hueTop + hueH) {
+            const int h = qBound(0, int((pos.x() - pad) * 360.0 / side), 359);
             m_h = h;
             update();
             if (onChanged)
@@ -115,9 +126,10 @@ private:
             return;
         }
         // sv square
-        if (pos.x() >= 4 && pos.x() < 4 + kSide && pos.y() >= 4 && pos.y() < 4 + kSide) {
-            const double x = qBound(0.0, (pos.x() - 4) / double(kSide), 1.0);
-            const double y = qBound(0.0, (pos.y() - 4) / double(kSide), 1.0);
+        if (pos.x() >= pad && pos.x() < pad + side &&
+            pos.y() >= pad && pos.y() < pad + side) {
+            const double x = qBound(0.0, (pos.x() - pad) / double(side), 1.0);
+            const double y = qBound(0.0, (pos.y() - pad) / double(side), 1.0);
             m_s = int(x * 255);
             m_v = int((1.0 - y) * 255);
             update();
@@ -135,20 +147,21 @@ ColorDialog::ColorDialog(const QColor& initial, QWidget* parent)
     : QDialog(parent), m_color(initial.isValid() ? initial : QColor("#000000")) {
     setWindowTitle(tr("Edit Colors"));
     setModal(true);
-    setMinimumWidth(470);
+    const auto& t = Theme::tokens();
+    setMinimumWidth(t.colorDialogMinW);
 
     m_picker = new RgbHsvPicker(this);
     m_picker->setColor(m_color);
 
     m_swatch = new QLabel(this);
     m_swatch->setObjectName("ColorSwatch");
-    m_swatch->setFixedSize(64, 46);
-    m_swatch->setStyleSheet(QStringLiteral("background:%1;border:1px solid #808080;")
-                                .arg(m_color.name()));
+    m_swatch->setFixedSize(t.colorSwatchW, t.colorSwatchH);
+    m_swatch->setStyleSheet(QStringLiteral("background:%1;border:1px solid %2;")
+                                .arg(m_color.name(), t.canvasBorder.name()));
 
     auto* hexLabel = new QLabel(tr("Hex:"), this);
     m_hex = new QLineEdit(m_color.name(), this);
-    m_hex->setFixedWidth(90);
+    m_hex->setFixedWidth(t.hexFieldW);
 
     m_r = new QSpinBox(this);
     m_g = new QSpinBox(this);
@@ -158,10 +171,10 @@ ColorDialog::ColorDialog(const QColor& initial, QWidget* parent)
     m_v = new QSpinBox(this);
     for (QSpinBox* sb : {m_r, m_g, m_b, m_s, m_v}) {
         sb->setRange(0, 255);
-        sb->setFixedWidth(58);
+        sb->setFixedWidth(t.spinFieldW);
     }
     m_h->setRange(0, 359);
-    m_h->setFixedWidth(58);
+    m_h->setFixedWidth(t.spinFieldW);
 
     const QColor c0 = m_color;
     m_r->setValue(c0.red());
@@ -263,8 +276,9 @@ void ColorDialog::syncFromPicker() {
     m_s->setValue(c.hsvSaturation());
     m_v->setValue(c.value());
     m_hex->setText(c.name().toUpper());
-    m_swatch->setStyleSheet(QStringLiteral("background:%1;border:1px solid #808080;")
-                                .arg(c.name()));
+    const auto& t = Theme::tokens();
+    m_swatch->setStyleSheet(QStringLiteral("background:%1;border:1px solid %2;")
+                                .arg(c.name(), t.canvasBorder.name()));
     m_updating = false;
 }
 
