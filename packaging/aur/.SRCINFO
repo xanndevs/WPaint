@@ -1,0 +1,19 @@
+pkgbase = wpaint
+	pkgdesc = Layered image editor inspired by Windows 11 Paint
+	pkgver = 1.1.0
+	pkgrel = 1
+	url = https://github.com/xanndevs/WPaint
+	arch = x86_64
+	license = GPL-3.0-or-later
+	makedepends = cmake
+	depends = qt6-base
+	depends = qt6-svg
+	depends = hicolor-icon-theme
+	conflicts = wpaint-bin
+	conflicts = wpaint-git
+	source = https://github.com/xanndevs/WPaint/archive/refs/tags/v1.1.0.tar.gz
+	source = LICENSE
+	sha256sums = ef2664249e8d59c7c394729d42ccfde39ab6e542a44d15c8ce29caafed642636
+	sha256sums = 3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986
+
+pkgname = wpaint

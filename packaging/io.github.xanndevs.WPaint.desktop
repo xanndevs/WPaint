@@ -9,7 +9,7 @@ Comment=Paint, edit and annotate images
 # written with a single file in mind.
 Exec=wpaint %F
 TryExec=wpaint
-Icon=wpaint
+Icon=io.github.xanndevs.WPaint
 Terminal=false
 StartupNotify=true
 Categories=Graphics;2DGraphics;RasterGraphics;

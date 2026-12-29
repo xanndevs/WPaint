@@ -1,0 +1,74 @@
+name: wpaint
+title: WPaint
+summary: Layered image editor inspired by Windows 11 Paint
+description: |
+  WPaint is a native Linux image editor with a familiar Paint-style interface.
+  It combines straightforward drawing tools with real layers, folders,
+  selections, and full undo.
+
+  Features include:
+  - Layered editing with folders, visibility controls, drag reordering, and thumbnails
+  - Pencil, brush styles, eraser, fill, eyedropper, text, crop, and eleven shape tools
+  - Transparent floating selections with boundary handles, resize, rotate, and flip
+  - Per-paint undo history and structural undo for layer operations
+  - Save and load layered .wpa projects; export PNG, JPEG, BMP, and GIF
+  - Light and dark themes with customizable colors, palettes, and keyboard shortcuts
+
+license: GPL-3.0-or-later
+adopt-info: wpaint
+base: core24
+grade: stable
+confinement: strict
+
+platforms:
+  amd64:
+
+website: https://github.com/xanndevs/WPaint
+source-code: https://github.com/xanndevs/WPaint
+issues: https://github.com/xanndevs/WPaint/issues
+
+apps:
+  wpaint:
+    command: usr/bin/wpaint
+    extensions:
+      - kde-neon-6
+    common-id: io.github.xanndevs.WPaint
+    plugs:
+      - home
+      - removable-media
+  wpaint-cli:
+    command: usr/bin/wpaint-cli
+    extensions:
+      - kde-neon-6
+    plugs:
+      - home
+      - removable-media
+  wpaint-mcp:
+    command: usr/bin/wpaint-mcp
+    extensions:
+      - kde-neon-6
+    plugs:
+      - home
+      - removable-media
+
+parts:
+  wpaint:
+    plugin: cmake
+    source: .
+    source-type: local
+    parse-info:
+      - usr/share/metainfo/io.github.xanndevs.WPaint.metainfo.xml
+    override-pull: |
+      craftctl default
+      version="$(git -C "$CRAFT_PART_SRC" describe --tags --exact-match 2>/dev/null || true)"
+      if [ -z "$version" ]; then
+        version="$(sed -n 's/^project(WPaint VERSION \([^ ]*\).*/\1/p' "$CRAFT_PART_SRC/CMakeLists.txt" | head -n 1)"
+      fi
+      craftctl set version="${version#v}"
+    cmake-parameters:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DCMAKE_INSTALL_PREFIX=/usr
+      - -DWPAINT_DEPLOY_QT=OFF
+    build-packages:
+      - cmake
+      - libgl1-mesa-dev

@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.xanndevs.WPaint</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+
+  <name>WPaint</name>
+  <summary>A layered image editor inspired by Windows 11 Paint</summary>
+
+  <developer id="io.github.xanndevs">
+    <name>xanndevs</name>
+  </developer>
+
+  <description>
+    <p>WPaint is a native Linux image editor with a clean, familiar Paint-style interface. It combines straightforward drawing tools with real layers, folders, selections, and full undo.</p>
+    <ul>
+      <li>Layered editing with folders, visibility controls, drag reordering, and thumbnails</li>
+      <li>Pencil, brush styles, eraser, fill, eyedropper, text, crop, and eleven shape tools</li>
+      <li>Transparent floating selections with boundary handles, resize, rotate, and flip</li>
+      <li>Per-paint undo history and structural undo for layer operations</li>
+      <li>Save and load layered .wpa projects; export PNG, JPEG, BMP, and GIF</li>
+      <li>Light and dark themes with customizable colors, palettes, and keyboard shortcuts</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">io.github.xanndevs.WPaint.desktop</launchable>
+
+  <url type="homepage">https://github.com/xanndevs/WPaint</url>
+  <url type="bugtracker">https://github.com/xanndevs/WPaint/issues</url>
+  <url type="vcs-browser">https://github.com/xanndevs/WPaint</url>
+
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/xanndevs/WPaint/main/packaging/screenshots/wpaint-playground-light.png</image>
+      <caption>Layered illustration with shapes, brushes, text and folders in the light theme</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/xanndevs/WPaint/main/packaging/screenshots/wpaint-playground-dark.png</image>
+      <caption>The same layered project in the dark theme</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/xanndevs/WPaint/main/packaging/screenshots/self-portrait-collage-dark.png</image>
+      <caption>Preferences, shortcuts, color, resize and both themes arranged on layers inside WPaint</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/xanndevs/WPaint/main/packaging/screenshots/self-portrait-lasso-dark.png</image>
+      <caption>A 20° light/dark split composition placed on a layer inside WPaint</caption>
+    </screenshot>
+  </screenshots>
+
+  <releases>
+    <release version="1.1.0" date="2026-12-28">
+      <url type="details">https://github.com/xanndevs/WPaint/releases/tag/v1.1.0</url>
+      <description>
+        <p>Adds image inversion and a refreshed app icon, keyboard-driven selection movement, Escape cancellation for strokes and crop, theme-tokenized UI chrome, fully staged preferences and shortcut fixes, and reliable folder accounting with inherited group visibility.</p>
+      </description>
+    </release>
+    <release version="1.0.0" date="2026-10-01">
+      <url type="details">https://github.com/xanndevs/WPaint/releases/tag/v1.0.0</url>
+      <description>
+        <p>First stable release of the layered image editor, with undoable paint and layer operations, selections, shapes, themes, preferences, and a self-contained AppImage.</p>
+      </description>
+    </release>
+  </releases>
+
+  <content_rating type="oars-1.1"/>
+
+  <requires>
+    <control>keyboard</control>
+    <control>pointing</control>
+    <display_length compare="ge">768</display_length>
+  </requires>
+
+  <branding>
+    <color type="primary" scheme_preference="light">#005FB8</color>
+    <color type="primary" scheme_preference="dark">#4CC2FF</color>
+  </branding>
+</component>

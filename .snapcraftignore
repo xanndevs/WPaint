@@ -1,0 +1,10 @@
+build/
+.cache/
+.git/
+CLAUDE.md
+DESIGN.md
+MEMORY.md
+docs/
+opencode.json
+packaging/screenshots/
+packaging/store-images/

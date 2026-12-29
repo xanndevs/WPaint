@@ -91,21 +91,28 @@ install(TARGETS wpaint wpaint_cli wpaint_mcp RUNTIME DESTINATION ${CMAKE_INSTALL
 # file the app loads at runtime, so the two cannot drift.
 #
 # For a build you are not installing, copy the entry to
-# ~/.local/share/applications/wpaint.desktop and run update-desktop-database.
-install(FILES packaging/wpaint.desktop
+# ~/.local/share/applications/io.github.xanndevs.WPaint.desktop and run
+# update-desktop-database.
+install(FILES packaging/io.github.xanndevs.WPaint.desktop
         DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES assets/wpaint.svg
         DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
-        RENAME wpaint.svg)
+        RENAME io.github.xanndevs.WPaint.svg)
+install(FILES packaging/io.github.xanndevs.WPaint.metainfo.xml
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
 
 # Bundles the Qt runtime next to the binary, which is what makes a relocatable
 # tarball or AppImage possible. `cmake --install` alone only copies the
 # executable, so without this the app links the system Qt and stops working on
-# any machine that does not have the same one.
-qt_generate_deploy_app_script(
-    TARGET wpaint
-    OUTPUT_SCRIPT deploy_script
-    NO_TRANSLATIONS
-)
+# any machine that does not have the same one. Storage packages that supply Qt
+# from a runtime (Snap, Flatpak) turn this off.
+option(WPAINT_DEPLOY_QT "Bundle the Qt runtime with the installed application" ON)
+if(WPAINT_DEPLOY_QT)
+    qt_generate_deploy_app_script(
+        TARGET wpaint
+        OUTPUT_SCRIPT deploy_script
+        NO_TRANSLATIONS
+    )
 
-install(SCRIPT ${deploy_script})
+    install(SCRIPT ${deploy_script})
+endif()

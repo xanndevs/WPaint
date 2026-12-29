@@ -85,17 +85,22 @@ jobs:
                    AppDir/usr/share/applications \
                    AppDir/usr/share/icons/hicolor/scalable/apps
           cp install/bin/wpaint AppDir/usr/bin/wpaint
+          cp install/bin/wpaint-cli AppDir/usr/bin/wpaint-cli
+          cp install/bin/wpaint-mcp AppDir/usr/bin/wpaint-mcp
           cp -r install/lib/. AppDir/lib/
           # The Qt deploy script writes plugins to <prefix>/plugins, which is
           # NOT inside lib/ -- so without this the AppImage carries no image
           # format plugins, no icon engine and no platform plugin, and still
           # starts under the offscreen platform where none of that is needed.
           cp -r install/plugins AppDir/plugins
-          cp packaging/wpaint.desktop AppDir/
-          cp packaging/wpaint.desktop AppDir/usr/share/applications/
-          cp assets/wpaint.svg AppDir/
-          cp assets/wpaint.svg AppDir/usr/share/icons/hicolor/scalable/apps/
-          chmod +x AppDir/usr/bin/wpaint
+          desktop_id=io.github.xanndevs.WPaint
+          app_version="$(sed -n 's/^project(WPaint VERSION \([^ ]*\).*/\1/p' CMakeLists.txt)"
+          sed "/^X-AppImage-Version=/d" "packaging/${desktop_id}.desktop" > "AppDir/${desktop_id}.desktop"
+          echo "X-AppImage-Version=${app_version}" >> "AppDir/${desktop_id}.desktop"
+          cp "AppDir/${desktop_id}.desktop" "AppDir/usr/share/applications/${desktop_id}.desktop"
+          cp assets/wpaint.svg "AppDir/${desktop_id}.svg"
+          cp assets/wpaint.svg "AppDir/usr/share/icons/hicolor/scalable/apps/${desktop_id}.svg"
+          chmod +x AppDir/usr/bin/wpaint AppDir/usr/bin/wpaint-cli AppDir/usr/bin/wpaint-mcp
 
           # The AppImage starts fine without its plugins under the offscreen
           # platform, so their absence has to be asserted rather than waited
@@ -110,6 +115,10 @@ jobs:
           cat > AppDir/AppRun <<'RUNNER'
           #!/bin/sh
           HERE="$(dirname "$(readlink -f "$0")")"
+          case "${1:-}" in
+            --cli) shift; exec "$HERE/usr/bin/wpaint-cli" "$@" ;;
+            --mcp) shift; exec "$HERE/usr/bin/wpaint-mcp" "$@" ;;
+          esac
           exec "$HERE/usr/bin/wpaint" "$@"
           RUNNER
           chmod +x AppDir/AppRun
@@ -146,6 +155,12 @@ jobs:
           # flag; that one belongs to linuxdeploy.
           ./appimagetool.AppImage AppDir out/WPaint.AppImage --no-appstream
 
+      - name: Generate checksum
+        run: |
+          cd out
+          sha256sum WPaint.AppImage > WPaint.AppImage.sha256
+          cat WPaint.AppImage.sha256
+
       # An AppImage can be produced and still be unable to run -- a wrong
       # qt.conf, a missing AppRun, a plugin directory the binary cannot find --
       # and none of that shows up until something executes it. Unpack it and
@@ -159,6 +174,9 @@ jobs:
           test -x squashfs-root/AppRun || { echo "no executable AppRun"; exit 1; }
           ( cd squashfs-root && QT_QPA_PLATFORM=offscreen ./AppRun --screenshot /tmp/from-appimage.png )
           test -s /tmp/from-appimage.png || { echo "AppImage produced no frame"; exit 1; }
+          ( cd squashfs-root && ./AppRun --cli --version )
+          echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' \
+            | ( cd squashfs-root && ./AppRun --mcp ) | grep -q '"name":"wpaint"'
           echo "AppImage runs and renders: $(stat -c%s /tmp/from-appimage.png) bytes"
 
       - name: Upload AppImage as a workflow artifact
@@ -174,6 +192,8 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: out/*.AppImage
+          files: |
+            out/WPaint.AppImage
+            out/WPaint.AppImage.sha256
           generate_release_notes: true
           fail_on_unmatched_files: true

@@ -9,8 +9,10 @@ an HSV/RGB color editor — all in Qt 6 / C++.
 
 - Layered editing (add / remove / reorder / visibility / rename), a
   transparent floating selection, full undo/redo
-- Marquee selection movable with the arrow keys: plain arrows move the selected
-  pixels, hold Space to move only the selection outline
+- Rectangular, Freeform (lasso), and Magnetic (click-point polygon) selections
+  via one split Select button (top selects the tool; bottom caret opens the
+  mode menu); selections move with the arrow keys (plain arrows move the
+  pixels, Space + arrows move only the outline)
 - Pencil, brush (Round/Square/Spray/Calligraphy), eraser, fill, eyedropper,
   text with a format bar, crop, and eleven shape tools (line, curve, rectangle,
   rounded rectangle, ellipse, triangle, right triangle, diamond, pentagon,
@@ -21,9 +23,33 @@ an HSV/RGB color editor — all in Qt 6 / C++.
 - Export to PNG / JPEG / BMP / GIF; save/load layered `.wpa` projects
 - Light and dark themes (Ctrl+Shift+T), native High-DPI icon rendering
 - Middle-click drag pans the canvas; Ctrl+wheel zooms at the cursor
-- Preferences dialog (Ctrl+,): behavior, what a new image starts as, and every
-  shortcut — all rebindable
+- Preferences dialog (Ctrl+,): behavior, what a new image starts as, an Agents
+  page for installing/exporting the portable skill, and every shortcut — all
+  rebindable
 - Three colour palettes, or twenty swatches of your own
+- Agent-ready headless `wpaint-cli` and `wpaint-mcp` (stdio JSON-RPC) sharing the
+  same editing engine: document/layer editing, strokes, shapes, text,
+  rectangular and polygon selections, transforms, undo/redo, previews, skill
+  resources, and atomic batches
+- Portable WPaint agent skill install/export for OpenCode, Claude Code, Codex,
+  Cursor, GitHub Copilot, Gemini CLI, Devin/Windsurf, Grok, and universal
+  `.agents/skills` across Linux, macOS, and Windows (opt-in MCP registration)
+
+## Download
+
+Prebuilt AppImage releases are published on
+[GitHub Releases](https://github.com/xanndevs/WPaint/releases/latest):
+
+```sh
+curl -LO https://github.com/xanndevs/WPaint/releases/latest/download/WPaint.AppImage
+chmod +x WPaint.AppImage
+./WPaint.AppImage
+```
+
+Each release also includes `WPaint.AppImage.sha256`. Store packaging for the
+Snap Store (Ubuntu App Center), AUR (Shelly/Arch), and Flathub lives in
+`snap/` and `packaging/`; maintenance steps are in
+`packaging/STORE_SUBMISSION.md`.
 
 ## Requirements
 
@@ -38,7 +64,31 @@ an HSV/RGB color editor — all in Qt 6 / C++.
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ./build/wpaint
+./build/wpaint-cli --help
+./build/wpaint-mcp --help
 ```
+
+## CLI and MCP
+
+WPaint builds three binaries from one core:
+
+- `wpaint` — the Qt GUI
+- `wpaint-cli` — one-shot headless editing with JSON output and batch/script mode
+- `wpaint-mcp` — persistent stdio MCP server with tools, image previews, resources, undo/redo and atomic batches
+
+```sh
+./build/wpaint-cli new --width 800 --height 600 -o art.wpa
+./build/wpaint-cli op art.wpa draw_shape shape=rectangle \
+  'rect=[100,100,300,200]' style=outline_fill \
+  pen_color='#1d3557' fill_color='#a8dadc' -o art.wpa --overwrite
+./build/wpaint-cli render art.wpa -o preview.png
+./build/wpaint-cli skill install --target opencode    # portable agent skill
+./build/wpaint-cli skill export --output /tmp/wpaint-skill
+```
+
+See [`docs/AGENT_INTEGRATION.md`](docs/AGENT_INTEGRATION.md) for the MCP client
+configuration, polygon selection inputs, skill install/export targets, resource
+URIs, and workspace safety rules.
 
 Optional debug flags used by the smoke-test script:
 
@@ -53,6 +103,7 @@ Optional debug flags used by the smoke-test script:
 - `assets/icons/` — monochrome SVGs tinted at runtime; regenerate with
   `/tmp/gen_icons.py` if icons are tweaked
 - `resources.qrc` — resource manifest (keep in sync with new icons)
+- `assets/skills/wpaint/` + `skills.qrc` — embedded portable agent skill bundle
 
 ## Shortcuts
 
@@ -97,3 +148,8 @@ the keyboard.
 - Preferences are stored via `QSettings` (`~/.config/WPaint/WPaint.conf`); a
   display preference only affects the screen, never a saved file.
 - The Copilot rail is a visual placeholder for a future model integration.
+
+## License
+
+WPaint is licensed under the GNU General Public License v3.0 or later
+(`GPL-3.0-or-later`). See [`LICENSE`](LICENSE).

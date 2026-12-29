@@ -1,0 +1,47 @@
+# Maintainer: xanndevs <info@xann.dev>
+pkgname=wpaint
+pkgver=1.1.0
+pkgrel=1
+pkgdesc='Layered image editor inspired by Windows 11 Paint'
+arch=('x86_64')
+url='https://github.com/xanndevs/WPaint'
+license=('GPL-3.0-or-later')
+depends=('qt6-base' 'qt6-svg' 'hicolor-icon-theme')
+makedepends=('cmake')
+conflicts=('wpaint-bin' 'wpaint-git')
+source=("https://github.com/xanndevs/WPaint/archive/refs/tags/v${pkgver}.tar.gz"
+        'LICENSE')
+sha256sums=('ef2664249e8d59c7c394729d42ccfde39ab6e542a44d15c8ce29caafed642636'
+            '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986')
+
+build() {
+  cmake -S "WPaint-${pkgver}" -B build \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build build -j
+}
+
+package() {
+  local _src="WPaint-${pkgver}"
+  install -Dm755 "build/wpaint" "$pkgdir/usr/bin/wpaint"
+  if [[ -x "build/wpaint-cli" ]]; then
+    install -Dm755 "build/wpaint-cli" "$pkgdir/usr/bin/wpaint-cli"
+  fi
+  if [[ -x "build/wpaint-mcp" ]]; then
+    install -Dm755 "build/wpaint-mcp" "$pkgdir/usr/bin/wpaint-mcp"
+  fi
+  if [[ -f "${_src}/packaging/io.github.xanndevs.WPaint.desktop" ]]; then
+    install -Dm644 "${_src}/packaging/io.github.xanndevs.WPaint.desktop" \
+      "$pkgdir/usr/share/applications/io.github.xanndevs.WPaint.desktop"
+    install -Dm644 "${_src}/assets/wpaint.svg" \
+      "$pkgdir/usr/share/icons/hicolor/scalable/apps/io.github.xanndevs.WPaint.svg"
+    install -Dm644 "${_src}/packaging/io.github.xanndevs.WPaint.metainfo.xml" \
+      "$pkgdir/usr/share/metainfo/io.github.xanndevs.WPaint.metainfo.xml"
+  else
+    install -Dm644 "${_src}/packaging/wpaint.desktop" \
+      "$pkgdir/usr/share/applications/wpaint.desktop"
+    install -Dm644 "${_src}/assets/wpaint.svg" \
+      "$pkgdir/usr/share/icons/hicolor/scalable/apps/wpaint.svg"
+  fi
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/${pkgname}/LICENSE"
+}
