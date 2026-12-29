@@ -60,6 +60,7 @@ private:
                    const QString& subtitle);
     void buildBehaviorPage();
     void buildDefaultsPage();
+    void buildAgentsPage();
     void buildShortcutsPage();
     void buildAboutPage();
 

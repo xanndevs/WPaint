@@ -18,7 +18,6 @@ qt_add_executable(wpaint
     src/main.cpp
     resources.qrc
     src/Theme.cpp
-    src/DrawingUtils.cpp
     src/FluentCombo.cpp
     src/FluentToast.cpp
     src/FluentSlider.cpp
@@ -26,12 +25,10 @@ qt_add_executable(wpaint
     src/FluentSwitch.cpp
     src/ColorState.cpp
     src/ColorDialog.cpp
-    src/LayerStack.cpp
     src/PaletteEditor.cpp
     src/PalettePresetCombo.cpp
     src/PalettePresets.cpp
     src/LayersPanel.cpp
-    src/Commands.cpp
     src/Tool.cpp
     src/CanvasView.cpp
     src/SizeSliderPanel.cpp
@@ -47,20 +44,45 @@ qt_add_executable(wpaint
     src/MainWindow.cpp
 )
 
-target_include_directories(wpaint PRIVATE src)
-
-target_link_libraries(wpaint PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg)
-
-target_compile_definitions(wpaint PRIVATE
+add_library(wpaint_core STATIC
+    src/LayerStack.cpp
+    src/DrawingUtils.cpp
+    src/Commands.cpp
+    src/SelectionShape.cpp
+    src/ShapeKit.cpp
+    src/RasterOps.cpp
+    src/EditorDocument.cpp
+    src/AgentApi.cpp
+    src/Skill.cpp
+    skills.qrc
+)
+target_include_directories(wpaint_core PUBLIC src)
+target_link_libraries(wpaint_core PUBLIC Qt6::Core Qt6::Gui)
+target_compile_definitions(wpaint_core PUBLIC
     WP_VERSION="${PROJECT_VERSION}"
     WP_APP_NAME="${PROJECT_NAME}"
 )
 
+qt_add_executable(wpaint_cli src/wpaint_cli.cpp)
+set_target_properties(wpaint_cli PROPERTIES OUTPUT_NAME wpaint-cli)
+target_link_libraries(wpaint_cli PRIVATE wpaint_core Qt6::Core Qt6::Gui)
+
+qt_add_executable(wpaint_mcp src/wpaint_mcp.cpp)
+set_target_properties(wpaint_mcp PROPERTIES OUTPUT_NAME wpaint-mcp)
+target_link_libraries(wpaint_mcp PRIVATE wpaint_core Qt6::Core Qt6::Gui)
+
+target_include_directories(wpaint PRIVATE src)
+
+target_link_libraries(wpaint PRIVATE wpaint_core Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg)
+
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(wpaint PRIVATE -Wall -Wextra)
+    target_compile_options(wpaint_core PRIVATE -Wall -Wextra)
+    target_compile_options(wpaint_cli PRIVATE -Wall -Wextra)
+    target_compile_options(wpaint_mcp PRIVATE -Wall -Wextra)
 endif()
 
-install(TARGETS wpaint RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(TARGETS wpaint wpaint_cli wpaint_mcp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 # What makes "Open with WPaint" exist. The desktop entry is the whole of it: a
 # file manager offers an application because the desktop knows the application

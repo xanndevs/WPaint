@@ -1,74 +1,15 @@
 #pragma once
 
-#include <QBrush>
+#include "ShapeKit.h"
+#include "ToolTypes.h"
+
 #include <QList>
-#include <QPainter>
-#include <QPainterPath>
-#include <QPen>
 #include <QString>
 
 class QMouseEvent;
 class QKeyEvent;
 class QWheelEvent;
 class CanvasView;
-
-enum class ToolId {
-    Select,
-    Pencil,
-    Brush,
-    Eraser,
-    Fill,
-    Eyedropper,
-    Text,
-    Crop,
-    Magnify,
-    ShapeLine,
-    ShapeCurve,
-    ShapeRect,
-    ShapeRounded,
-    ShapeEllipse,
-    ShapeTriangle,
-    ShapeRightTriangle,
-    ShapeDiamond,
-    ShapePentagon,
-    ShapeArrow,
-    ShapePointingArrow,
-};
-
-enum class BrushStyle { Round, Square, Spray, Calligraphy };
-
-// Brush size limits. The size slider only travels to kSizeSliderMax, but a
-// value typed into the panel may be larger than that, up to kMaxBrushSize.
-constexpr int kSizeSliderMax = 64;
-constexpr int kMaxBrushSize = 1000;
-
-// Shape "fill rules" mirroring MS Paint's pattern choices.
-enum class ShapeStyle { Outline, Fill, OutlineFill };
-
-// Shape geometry library, shared by the live preview and the commit draw.
-namespace ShapeKit {
-
-using Shape = ToolId; // ShapeLine..ShapePointingArrow (leaf of ToolId)
-
-QPainterPath path(Shape shape, const QRectF& rect, const QPainterPath& curve);
-
-// Derive cubic control points so the curve passes through p1 (and, when
-// p2 is set, through p2) rather than merely being pulled toward them.
-void cubicControls(const QPointF& a, const QPointF& b,
-                   const QPointF& p1, bool p1Valid,
-                   const QPointF& p2, bool p2Valid,
-                   QPointF& c1, QPointF& c2);
-
-// `from`/`to` are the gesture's two endpoints. Most shapes can work from the
-// bounding rect alone, but a pointing arrow is a shaft between two points, so
-// it needs them to place the head.
-void draw(QPainter& p, Shape shape, const QRectF& rect, ShapeStyle style,
-          const QPen& pen, const QBrush& brush, const QPainterPath& curve,
-          const QPointF& from, const QPointF& to);
-
-QString shapeName(Shape shape);
-
-} // namespace ShapeKit
 
 // A tool is a stateless-per-gesture object held by the CanvasView. Direct
 // superclass for all editing gestures.

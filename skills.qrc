@@ -1,0 +1,10 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+<qresource prefix="/">
+    <file>assets/skills/wpaint/SKILL.md</file>
+    <file>assets/skills/wpaint/references/tool-catalog.md</file>
+    <file>assets/skills/wpaint/references/recipes.md</file>
+    <file>assets/skills/wpaint/references/pitfalls.md</file>
+    <file>assets/skills/wpaint/references/install-targets.md</file>
+</qresource>
+</RCC>

@@ -7,16 +7,23 @@
 #include "SettingsPage.h"
 #include "SettingsRow.h"
 #include "SettingsSwatchButton.h"
+#include "Skill.h"
 #include "Theme.h"
 #include "Tool.h"
 
 #include <QAbstractButton>
+#include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
 #include <QScrollArea>
 #include <QSpinBox>
 #include <QVBoxLayout>
@@ -170,6 +177,7 @@ SettingsDialog::SettingsDialog(QWidget* parent) : QDialog(parent) {
 
     buildBehaviorPage();
     buildDefaultsPage();
+    buildAgentsPage();
     buildShortcutsPage();
     buildAboutPage();
 
@@ -177,8 +185,8 @@ SettingsDialog::SettingsDialog(QWidget* parent) : QDialog(parent) {
     m_nav->setCurrentRow(0);
 
     auto* hint = new QLabel(
-        tr("Changes take effect as soon as you press OK. Cancel leaves everything "
-           "as it was."),
+        tr("Settings apply on OK; Cancel leaves them unchanged. Agent skill actions "
+           "happen immediately."),
         this);
     hint->setObjectName("PreferencesHint");
     hint->setContentsMargins(Theme::tokens().pad * 2, 0, 0, 0);
@@ -663,6 +671,206 @@ void SettingsDialog::buildDefaultsPage() {
                                PalettePresets::customIndex());
         }
     }
+}
+
+void SettingsDialog::buildAgentsPage() {
+    QVBoxLayout* body = nullptr;
+    QWidget* page = makePage(tr("Agents"),
+                             tr("Install or export the portable WPaint skill for AI coding agents. "
+                                "Installing writes only skill files into the selected agent's skills folder; "
+                                "MCP registration is opt-in."),
+                             &body);
+    const auto& t = Theme::tokens();
+
+    body->addWidget(sectionHeader(tr("Install the skill"), page));
+
+    auto* targetRow = new QWidget(page);
+    auto* targetLayout = new QHBoxLayout(targetRow);
+    targetLayout->setContentsMargins(0, 0, 0, 0);
+    targetLayout->setSpacing(t.gap * 2);
+    auto* targetLabel = new QLabel(tr("Agent"), targetRow);
+    targetLabel->setObjectName("SettingsRowTitle");
+    auto* targetCombo = new FluentCombo(targetRow);
+    targetCombo->setMaximumWidth(t.settingsControlW);
+    const QList<Skill::Target> targets = Skill::targets();
+    for (const Skill::Target& target : targets)
+        targetCombo->addItem(target.label);
+    int initialTarget = 0;
+    for (int i = 0; i < targets.size(); ++i) {
+        if (targets.at(i).id == QLatin1String("opencode")) {
+            initialTarget = i;
+            break;
+        }
+    }
+    targetCombo->setCurrentIndex(initialTarget);
+    auto* scopeLabel = new QLabel(tr("Scope"), targetRow);
+    scopeLabel->setObjectName("SettingsRowTitle");
+    auto* scopeCombo = new FluentCombo(targetRow);
+    scopeCombo->setMaximumWidth(t.settingsControlW);
+    scopeCombo->addItems({tr("This computer (user)"), tr("This project")});
+    targetLayout->addWidget(targetLabel);
+    targetLayout->addWidget(targetCombo);
+    targetLayout->addSpacing(t.gap * 2);
+    targetLayout->addWidget(scopeLabel);
+    targetLayout->addWidget(scopeCombo);
+    targetLayout->addStretch(1);
+    body->addWidget(targetRow);
+
+    auto* pathLabel = new QLabel(page);
+    pathLabel->setObjectName("SettingsKeyValue");
+    pathLabel->setWordWrap(true);
+    pathLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    body->addWidget(pathLabel);
+
+    auto* actionRow = new QWidget(page);
+    auto* actionLayout = new QHBoxLayout(actionRow);
+    actionLayout->setContentsMargins(0, t.gap, 0, 0);
+    actionLayout->setSpacing(t.gap * 2);
+    auto* installButton = new QPushButton(tr("Install skill"), actionRow);
+    installButton->setAutoDefault(false);
+    auto* overwriteBox = new QCheckBox(tr("Replace existing files"), actionRow);
+    auto* registerBox = new QCheckBox(tr("Also register the WPaint MCP server (opt-in)"), actionRow);
+    actionLayout->addWidget(installButton);
+    actionLayout->addWidget(overwriteBox);
+    actionLayout->addWidget(registerBox);
+    actionLayout->addStretch(1);
+    body->addWidget(actionRow);
+
+    auto* mcpLabel = new QLabel(page);
+    mcpLabel->setObjectName("SettingsKeyValue");
+    mcpLabel->setWordWrap(true);
+    mcpLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    body->addWidget(mcpLabel);
+
+    body->addWidget(sectionHeader(tr("Export for another machine"), page));
+    auto* exportHint = new QLabel(
+        tr("Export creates wpaint/SKILL.md and wpaint/references/ in a folder you choose. "
+           "Copy that wpaint folder into the agent's skills directory on another computer."),
+        page);
+    exportHint->setObjectName("SettingsRowDesc");
+    exportHint->setWordWrap(true);
+    body->addWidget(exportHint);
+
+    auto* exportRow = new QWidget(page);
+    auto* exportLayout = new QHBoxLayout(exportRow);
+    exportLayout->setContentsMargins(0, t.gap, 0, 0);
+    exportLayout->setSpacing(t.gap * 2);
+    auto* exportBundleButton = new QPushButton(tr("Export skill folder…"), exportRow);
+    exportBundleButton->setAutoDefault(false);
+    auto* exportFileButton = new QPushButton(tr("Export SKILL.md…"), exportRow);
+    exportFileButton->setAutoDefault(false);
+    exportLayout->addWidget(exportBundleButton);
+    exportLayout->addWidget(exportFileButton);
+    exportLayout->addStretch(1);
+    body->addWidget(exportRow);
+
+    auto* statusLabel = new QLabel(page);
+    statusLabel->setObjectName("SettingsKeyValue");
+    statusLabel->setWordWrap(true);
+    statusLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    body->addWidget(statusLabel);
+
+    body->addStretch(1);
+    m_pages->addWidget(page);
+    m_nav->addItem(tr("Agents"));
+
+    const QString home = Skill::defaultHome();
+    const QString projectDir = QDir::currentPath();
+    auto currentTarget = [targets, targetCombo]() -> Skill::Target {
+        const int idx = targetCombo->currentIndex();
+        if (idx >= 0 && idx < targets.size()) return targets.at(idx);
+        return Skill::Target();
+    };
+    auto currentProject = [scopeCombo]() {
+        return scopeCombo->currentIndex() == 1;
+    };
+    auto updateInfo = [=]() {
+        const Skill::Target target = currentTarget();
+        const bool project = currentProject();
+        const QString dir = Skill::resolveTargetDir(target.id, project, home, projectDir);
+        pathLabel->setText(tr("Skill folder: %1").arg(QDir::toNativeSeparators(dir)));
+        const bool mcp = Skill::mcpRegistrationSupported(target.id);
+        registerBox->setEnabled(mcp);
+        registerBox->setToolTip(mcp
+            ? tr("Add a wpaint server entry to this agent's configuration file. "
+                 "Existing configuration is backed up first.")
+            : tr("Automatic MCP registration is available for OpenCode, Claude Code, Cursor, "
+                 "Gemini CLI, and Codex. Configure %1 manually.").arg(target.label));
+        if (!mcp)
+            registerBox->setChecked(false);
+        mcpLabel->setText(tr("MCP server executable: %1")
+                              .arg(QDir::toNativeSeparators(Skill::defaultMcpBinary())));
+    };
+    connect(targetCombo, &QComboBox::currentIndexChanged, this, [updateInfo](int) { updateInfo(); });
+    connect(scopeCombo, &QComboBox::currentIndexChanged, this, [updateInfo](int) { updateInfo(); });
+    updateInfo();
+
+    auto report = [statusLabel](const QStringList& lines) {
+        QStringList native;
+        for (const QString& line : lines)
+            native << QDir::toNativeSeparators(line);
+        statusLabel->setText(native.join(QLatin1Char('\n')));
+    };
+
+    connect(installButton, &QPushButton::clicked, this,
+            [=]() {
+                const Skill::Target target = currentTarget();
+                if (target.id.isEmpty()) return;
+                const bool project = currentProject();
+                QStringList written;
+                QString error;
+                if (!Skill::installSkill(target.id, project, home, projectDir,
+                                         overwriteBox->isChecked(), written, error)) {
+                    report({tr("Could not install the skill: %1").arg(error)});
+                    return;
+                }
+                QStringList lines;
+                for (const QString& path : written)
+                    lines << tr("Installed %1").arg(path);
+                if (registerBox->isEnabled() && registerBox->isChecked()) {
+                    QStringList configs;
+                    if (!Skill::registerMcp(target.id, project, home, projectDir,
+                                            Skill::defaultMcpBinary(), QString(), configs, error)) {
+                        lines << tr("Skill installed, but MCP registration failed: %1").arg(error);
+                    } else {
+                        for (const QString& path : configs)
+                            lines << tr("Updated MCP configuration %1").arg(path);
+                    }
+                }
+                report(lines);
+            });
+
+    connect(exportBundleButton, &QPushButton::clicked, this,
+            [=]() {
+                const QString dir = QFileDialog::getExistingDirectory(
+                    this, tr("Export WPaint skill folder"));
+                if (dir.isEmpty()) return;
+                QStringList written;
+                QString error;
+                if (!Skill::exportSkill(dir, false, overwriteBox->isChecked(), written, error)) {
+                    report({tr("Could not export the skill: %1").arg(error)});
+                    return;
+                }
+                QStringList lines;
+                for (const QString& path : written)
+                    lines << tr("Exported %1").arg(path);
+                report(lines);
+            });
+
+    connect(exportFileButton, &QPushButton::clicked, this,
+            [=]() {
+                const QString path = QFileDialog::getSaveFileName(
+                    this, tr("Export WPaint SKILL.md"), QStringLiteral("SKILL.md"),
+                    tr("Markdown (*.md)"));
+                if (path.isEmpty()) return;
+                QStringList written;
+                QString error;
+                if (!Skill::exportSkill(path, true, overwriteBox->isChecked(), written, error)) {
+                    report({tr("Could not export the skill: %1").arg(error)});
+                    return;
+                }
+                report({tr("Exported %1").arg(written.value(0))});
+            });
 }
 
 void SettingsDialog::buildShortcutsPage() {

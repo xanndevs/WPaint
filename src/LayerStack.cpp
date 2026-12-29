@@ -128,7 +128,8 @@ int LayerStack::addLayer(const NewEntrySpot& spot, const Layer& layer) {
     // With nothing but a background there is no size to conform to -- the
     // background carries no image -- and resizing to an empty size throws the
     // layer's pixels away rather than keeping them.
-    if (!m_layers.isEmpty() && !size().isEmpty() && layer.image.size() != size()) {
+    if (!m_layers.isEmpty() && !layer.isFolder && !layer.isBackground &&
+        !size().isEmpty() && layer.image.size() != size()) {
         Layer copy = layer;
         copy.image = Draw::resizeCanvasImage(copy.image, size());
         return insertEntry(index, copy, spot.owner);
