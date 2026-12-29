@@ -74,15 +74,15 @@ cp /path/to/WPaint/packaging/aur/.SRCINFO .
 makepkg --printsrcinfo > .SRCINFO
 makepkg -si
 git add PKGBUILD .SRCINFO LICENSE
-git commit -m "Initial import: wpaint 1.1.0"
+git commit -m "Initial import: wpaint 1.2.0"
 git push
 ```
 
 The package name `wpaint` was available when this packaging was added. Update
 `pkgver`, the source checksum, `.SRCINFO` (with `makepkg --printsrcinfo`), and the
-`LICENSE` hash on each release. The `package()` function already handles both
-the v1.1.0 filenames and the app-ID desktop/icon/metainfo filenames used from
-the next release onward.
+`LICENSE` hash on each release. The `package()` function handles both the legacy
+`packaging/wpaint.desktop` filenames and the app-ID desktop/icon/metainfo
+filenames used from v1.2.0 onward.
 
 Users on Arch-based systems can then install with `sudo pacman -S --needed base-devel git`
 followed by `yay -S wpaint` or by searching for `wpaint` in Shelly.

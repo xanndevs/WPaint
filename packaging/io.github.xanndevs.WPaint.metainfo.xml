@@ -49,6 +49,12 @@
   </screenshots>
 
   <releases>
+    <release version="1.2.0" date="2026-12-29">
+      <url type="details">https://github.com/xanndevs/WPaint/releases/tag/v1.2.0</url>
+      <description>
+        <p>Adds Freeform lasso and Magnetic polygon selections with a single split Select button, a shared headless editing core with the wpaint-cli and wpaint-mcp integrations, a portable agent skill installer/exporter and Preferences Agents page, GPL-3.0-or-later licensing with app-ID desktop and AppStream metadata, Snap and AUR packaging, and refreshed store screenshots.</p>
+      </description>
+    </release>
     <release version="1.1.0" date="2026-12-28">
       <url type="details">https://github.com/xanndevs/WPaint/releases/tag/v1.1.0</url>
       <description>
