@@ -205,6 +205,7 @@ private:
     void selectTool(ToolId id);
     void applyShape(ShapeKit::Shape shape);
     void applyShapeStyle(ShapeStyle style);
+    void applySelectionMode(SelectionMode mode);
     void applyBrushStyle(BrushStyle style);
     void syncToolButtons();
     void syncColorWell();
@@ -268,6 +269,7 @@ private:
     // is how a shortcut ends up doing something subtly different from its button.
     QHash<QString, std::function<void()>> m_imageTransforms;
     QMenu* m_shapeStyleMenu = nullptr;
+    QMenu* m_selectionModeMenu = nullptr;
     QToolButton* m_layersToggle = nullptr;
     QWidget* m_paletteHost = nullptr;
     FluentToast* m_toast = nullptr;
@@ -296,6 +298,7 @@ private:
 
     // toolbar
     QHash<ToolId, QToolButton*> m_toolButtons;
+    QToolButton* m_selectionButton; // Select split button with mode menu
     QToolButton* m_shapeButton;   // shape gallery (menu button popup)
     QToolButton* m_shapeStyleButton; // outline/fill pattern
     QToolButton* m_brushButton;   // brush gallery keep-current

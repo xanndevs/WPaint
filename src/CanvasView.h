@@ -7,6 +7,7 @@
 #include <QHash>
 #include <QImage>
 #include <QList>
+#include <QPainterPath>
 #include <QRectF>
 #include <functional>
 #include <QTimer>
@@ -92,12 +93,22 @@ public:
     // touching the image, which is why it is not an edit and not undoable.
     bool isPanning() const { return m_panning; }
 
-    // ---- selection (image coords, normalized & clamped) ----
+    // ---- selection (image coords) ----
     bool hasSelection() const { return m_hasSelection; }
     QRectF selection() const { return m_selection; }
+    const QPainterPath& selectionPath() const { return m_selectionPath; }
+    bool selectionIsPolygon() const { return m_selectionIsPolygon; }
+    bool selectionContains(const QPointF& imagePt) const {
+        return m_hasSelection && m_selectionPath.contains(imagePt);
+    }
     void setSelection(const QRectF& r);
+    void setSelectionPolygon(const QVector<QPointF>& points);
+    void setSelectionPath(const QPainterPath& path, bool polygon = true);
     void clearSelection();
     QRect selectionPixelRect() const;
+
+    SelectionMode selectionMode() const { return m_selectionMode; }
+    void setSelectionMode(SelectionMode mode) { m_selectionMode = mode; }
 
     // ---- boundary resize handles ----
     bool boundaryHandlesEnabled() const { return m_showBoundaryHandles; }
@@ -262,6 +273,7 @@ private:
     void beginSelectionResize(int handle, const QPointF& widget);
     void updateSelectionResize(const QPointF& widget, bool mirror);
     void finishSelectionResize();
+    void assignSelectionPath(const QPainterPath& path, bool polygon);
     void beginObjectResize(int handle, const QPointF& widget);
     void beginObjectMove(const QPointF& widget);
     void updateObjectDrag(const QPointF& widget, bool mirror);
@@ -289,6 +301,9 @@ private:
 
     // selection / floating state (image coords)
     QRectF m_selection;
+    QPainterPath m_selectionPath;
+    bool m_selectionIsPolygon = false;
+    SelectionMode m_selectionMode = SelectionMode::Rectangular;
     bool m_hasSelection = false;
     bool m_floatingActive = false;
     QImage m_floating;
@@ -329,6 +344,7 @@ private:
     bool m_resizeCaptured = false;
     int m_selHandle = -1;
     QRectF m_selOrig;
+    QPainterPath m_selOrigPath;
     QPointF m_selStartWidget;
     QImage m_selFloatOrig;
 

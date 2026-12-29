@@ -3,6 +3,7 @@
 #include "Commands.h"
 #include "DrawingUtils.h"
 #include "LayerStack.h"
+#include "SelectionShape.h"
 #include "Settings.h"
 #include "Theme.h"
 
@@ -229,6 +230,7 @@ void CanvasView::beginSelectionResize(int handle, const QPointF& widget) {
     m_selResizing = true;
     m_selHandle = handle;
     m_selOrig = m_selection;
+    m_selOrigPath = m_selectionPath;
     m_selStartWidget = widget;
     m_resizeCaptured = false;
     if (m_floatingActive && !m_floating.isNull()) {
@@ -252,8 +254,21 @@ void CanvasView::updateSelectionResize(const QPointF& widget, bool mirror) {
     m_mirrorResize = mirror;
     const QPointF d = toImage(widget) - toImage(m_selStartWidget);
     const QRectF live = adjustResizeRect(m_selOrig, m_selHandle, d, mirror, kMinObjectDim)
-                            .intersected(QRectF(QPointF(0, 0), QSizeF(imageSize())));
-    m_selection = live.normalized();
+                            .intersected(QRectF(QPointF(0, 0), QSizeF(imageSize())))
+                            .normalized();
+    m_selection = live;
+    QPainterPath mapped = m_selOrigPath;
+    if (m_selOrig.width() > 0.001 && m_selOrig.height() > 0.001) {
+        QTransform t;
+        t.translate(live.left(), live.top());
+        t.scale(live.width() / m_selOrig.width(), live.height() / m_selOrig.height());
+        t.translate(-m_selOrig.left(), -m_selOrig.top());
+        mapped = t.map(m_selOrigPath);
+    }
+    m_selectionPath = SelectionShape::clipped(mapped, imageSize());
+    if (m_selectionPath.isEmpty())
+        m_selectionPath = SelectionShape::rectPath(live);
+    m_selection = m_selectionPath.boundingRect().normalized();
     if (m_floatingActive) {
         m_floatingPos = m_selection.topLeft();
         if (!m_selFloatOrig.isNull() && !m_selection.isEmpty())
@@ -269,7 +284,8 @@ void CanvasView::finishSelectionResize() {
     m_selResizing = false;
     m_selHandle = -1;
     m_selFloatOrig = QImage();
-    setSelection(m_selection);
+    m_selOrigPath = QPainterPath();
+    setSelectionPath(m_selectionPath, m_selectionIsPolygon);
     if (m_resizeCaptured) {
         // The drag scaled the captured pixels, so bake them down and label the
         // entry for what it was. Welding under the default label would file a
@@ -569,7 +585,29 @@ void CanvasView::wheelEvent(QWheelEvent* ev) {
 QRect CanvasView::selectionPixelRect() const {
     if (!m_hasSelection) return QRect();
     const QSize img = imageSize();
-    return m_selection.normalized().toAlignedRect().intersected(QRect(QPoint(0, 0), img));
+    const QRectF bounds = m_selectionPath.isEmpty() ? m_selection.normalized()
+                                                     : m_selectionPath.boundingRect();
+    return bounds.toAlignedRect().intersected(QRect(QPoint(0, 0), img));
+}
+
+void CanvasView::assignSelectionPath(const QPainterPath& raw, bool polygon) {
+    const QPainterPath path = SelectionShape::clipped(raw, imageSize());
+    const QRectF bounds = path.boundingRect().normalized();
+    if (path.isEmpty() || bounds.isEmpty()) {
+        m_hasSelection = false;
+        m_selection = QRectF();
+        m_selectionPath = QPainterPath();
+        m_selectionIsPolygon = false;
+        emit selectionChanged();
+        update();
+        return;
+    }
+    m_selectionPath = path;
+    m_selection = bounds;
+    m_selectionIsPolygon = polygon;
+    m_hasSelection = true;
+    emit selectionChanged();
+    update();
 }
 
 void CanvasView::setSelection(const QRectF& r) {
@@ -577,10 +615,25 @@ void CanvasView::setSelection(const QRectF& r) {
         clearSelection();
         return;
     }
-    m_selection = r.normalized().intersected(QRectF(QPointF(0, 0), QSizeF(imageSize())));
-    m_hasSelection = !m_selection.isEmpty();
+    const QRectF clamped = r.normalized().intersected(QRectF(QPointF(0, 0), QSizeF(imageSize())));
+    if (clamped.isEmpty()) {
+        clearSelection();
+        return;
+    }
+    m_selectionPath = SelectionShape::rectPath(clamped);
+    m_selection = clamped;
+    m_selectionIsPolygon = false;
+    m_hasSelection = true;
     emit selectionChanged();
     update();
+}
+
+void CanvasView::setSelectionPolygon(const QVector<QPointF>& points) {
+    assignSelectionPath(SelectionShape::polygonPath(points), true);
+}
+
+void CanvasView::setSelectionPath(const QPainterPath& path, bool polygon) {
+    assignSelectionPath(path, polygon);
 }
 
 void CanvasView::clearSelection() {
@@ -588,6 +641,8 @@ void CanvasView::clearSelection() {
     m_hasSelection = false;
     m_makeSelection = false;
     m_selection = QRectF();
+    m_selectionPath = QPainterPath();
+    m_selectionIsPolygon = false;
     emit selectionChanged();
     update();
 }
@@ -628,13 +683,19 @@ QRectF CanvasView::selectionDragLive() const {
 void CanvasView::liftSelection() {
     if (!m_hasSelection || m_floatingActive) return;
     if (!m_stack->isDrawable(activeLayerIndex())) return;
-    QRect sel = selectionPixelRect();
+    const QRect sel = selectionPixelRect();
     if (sel.isEmpty()) return;
     beginEditList({activeLayerIndex()});
-    m_floating = m_stack->layerAt(activeLayerIndex()).image.copy(sel);
-    m_floatingPos = m_selection.topLeft();
+    QImage piece = m_stack->layerAt(activeLayerIndex()).image.copy(sel);
+    if (m_selectionIsPolygon)
+        SelectionShape::maskImage(piece, m_selectionPath, sel.topLeft());
+    m_floating = piece;
+    m_floatingPos = QPointF(sel.topLeft());
     m_floatingActive = true;
-    eraseRegion(activeLayerIndex(), sel);
+    if (m_selectionIsPolygon)
+        SelectionShape::erase(m_stack->layerAt(activeLayerIndex()).image, m_selectionPath);
+    else
+        eraseRegion(activeLayerIndex(), sel);
     markDirty(activeLayerIndex(), sel);
     update();
 }
@@ -669,6 +730,8 @@ void CanvasView::pasteFloating(const QImage& img, const QPointF& topLeft,
     m_pendingPasteText = text;
     m_selection = QRectF(m_floatingPos, QSizeF(img.size()))
                       .intersected(QRectF(QPointF(0, 0), QSizeF(imageSize())));
+    m_selectionPath = SelectionShape::rectPath(m_selection);
+    m_selectionIsPolygon = false;
     m_hasSelection = !m_selection.isEmpty();
     emit selectionChanged();
     update();
@@ -733,7 +796,10 @@ void CanvasView::clearSelectionRegion(const QString& text) {
     const QRect sel = selectionPixelRect();
     if (sel.isEmpty()) return;
     beginEditList({activeLayerIndex()});
-    eraseRegion(activeLayerIndex(), sel);
+    if (m_selectionIsPolygon)
+        SelectionShape::erase(m_stack->layerAt(activeLayerIndex()).image, m_selectionPath);
+    else
+        eraseRegion(activeLayerIndex(), sel);
     markDirty(activeLayerIndex(), sel);
     commitEdit(text);
     update();
@@ -745,7 +811,12 @@ QImage CanvasView::copySelection() const {
     if (m_floatingActive && !m_floating.isNull())
         return m_floating;
     if (!m_hasSelection) return QImage();
-    return compositeRegion(m_selection);
+    const QRect sel = selectionPixelRect();
+    if (sel.isEmpty()) return QImage();
+    QImage out = composite().copy(sel);
+    if (m_selectionIsPolygon)
+        SelectionShape::maskImage(out, m_selectionPath, sel.topLeft());
+    return out;
 }
 
 QImage CanvasView::compositeRegion(const QRectF& imageRect) const {
@@ -775,8 +846,13 @@ void CanvasView::moveFloatDrag(const QPointF& widgetPos) {
     const QSize img = imageSize();
     pos.setX(qBound<qreal>(-m_floating.width() + 1, pos.x(), img.width()));
     pos.setY(qBound<qreal>(-m_floating.height() + 1, pos.y(), img.height()));
+    const QPointF step = pos - m_floatingPos;
     m_floatingPos = pos;
-    m_selection = QRectF(pos, QSizeF(m_floating.size()));
+    if (!step.isNull()) {
+        m_selectionPath.translate(step);
+        m_selection = m_selectionPath.boundingRect().normalized();
+        emit selectionChanged();
+    }
     update();
 }
 
@@ -977,10 +1053,15 @@ void CanvasView::rotateSelection(qreal degrees) {
     if (!m_floatingActive) liftSelection();
     if (!m_floatingActive || m_floating.isNull()) return;
 
-    const QPointF center = QRectF(m_floatingPos, QSizeF(m_floating.size())).center();
+    const QRectF oldRect(m_floatingPos, QSizeF(m_floating.size()));
+    const QPointF center = oldRect.center();
     m_floating = Draw::rotateImage(m_floating, degrees);
     m_floatingPos = center - QPointF(m_floating.width(), m_floating.height()) / 2.0;
-    setSelection(QRectF(m_floatingPos, QSizeF(m_floating.size())));
+    QTransform t;
+    t.translate(center.x(), center.y());
+    t.rotate(degrees);
+    t.translate(-center.x(), -center.y());
+    setSelectionPath(t.map(m_selectionPath), m_selectionIsPolygon);
     requestRepaint();
 }
 
@@ -992,7 +1073,14 @@ void CanvasView::flipSelection(Qt::Orientation orientation) {
 
     // A mirror about the centre leaves the bounding box where it was, so the
     // selection does not move -- only the content inside it does.
+    const QPointF center = QRectF(m_floatingPos, QSizeF(m_floating.size())).center();
     m_floating = Draw::flipImage(m_floating, orientation);
+    QTransform t;
+    t.translate(center.x(), center.y());
+    if (orientation == Qt::Horizontal) t.scale(-1.0, 1.0);
+    else t.scale(1.0, -1.0);
+    t.translate(-center.x(), -center.y());
+    setSelectionPath(t.map(m_selectionPath), m_selectionIsPolygon);
     requestRepaint();
 }
 
@@ -1012,16 +1100,26 @@ void CanvasView::transformSelection(const QSize& targetSize, int rotateDegrees) 
     if (!m_floatingActive) liftSelection();
     if (!m_floatingActive || m_floating.isNull()) return;
 
-    const QPointF center = QRectF(m_floatingPos, QSizeF(m_floating.size())).center();
-    const QSize size = targetSize.isEmpty() ? m_floating.size() : targetSize;
-    if (size.width() > 0 && size.height() > 0 && size != m_floating.size())
+    const QSize oldSize = m_floating.size();
+    const QPointF center = QRectF(m_floatingPos, QSizeF(oldSize)).center();
+    const QSize size = targetSize.isEmpty() ? oldSize : targetSize;
+    QTransform t;
+    t.translate(center.x(), center.y());
+    if (rotateDegrees != 0)
+        t.rotate(rotateDegrees);
+    if (size.width() > 0 && size.height() > 0 && size != oldSize)
+        t.scale(qreal(size.width()) / qreal(oldSize.width()),
+                qreal(size.height()) / qreal(oldSize.height()));
+    t.translate(-center.x(), -center.y());
+    if (size.width() > 0 && size.height() > 0 && size != oldSize)
         m_floating = m_floating.scaled(size, Qt::IgnoreAspectRatio,
                                        Qt::SmoothTransformation);
     if (rotateDegrees != 0)
         m_floating = Draw::rotateImage(m_floating, rotateDegrees);
+    const QPainterPath transformed = t.map(m_selectionPath);
     m_floatingPos = center - QPointF(m_floating.width(), m_floating.height()) / 2.0;
 
-    setSelection(QRectF(m_floatingPos, QSizeF(m_floating.size())));
+    setSelectionPath(transformed, m_selectionIsPolygon);
     requestRepaint();
 }
 
@@ -1103,6 +1201,7 @@ void CanvasView::mousePressEvent(QMouseEvent* ev) {
     }
     const bool left = ev->button() == Qt::LeftButton;
     const bool selectTool = m_tool && m_tool->id() == ToolId::Select;
+    const bool selectBuilding = selectTool && m_tool->gestureButton() != Qt::NoButton;
     const bool shapeTool =
         m_tool && dynamic_cast<ShapeTool*>(m_tool) != nullptr;
     const QPointF img = left ? toImage(ev->position()) : QPointF();
@@ -1134,7 +1233,7 @@ void CanvasView::mousePressEvent(QMouseEvent* ev) {
     // canvas boundary handles (any tool that edits, but not the magnifier:
     // a zoom click near an edge should zoom, not resize the canvas)
     if (m_showBoundaryHandles && m_tool && left &&
-        m_tool->id() != ToolId::Magnify) {
+        m_tool->id() != ToolId::Magnify && !selectBuilding) {
         const int handle = handleAtWidget(ev->position());
         if (handle >= 0) {
             bakeActiveObject();
@@ -1192,8 +1291,10 @@ void CanvasView::mouseMoveEvent(QMouseEvent* ev) {
             if (h >= 0) cur = resizeCursorForHandle(h);
         }
     }
+    const bool selectBuilding = m_tool && m_tool->id() == ToolId::Select &&
+                                m_tool->gestureButton() != Qt::NoButton;
     if (cur == Qt::ArrowCursor && m_showBoundaryHandles && m_tool &&
-        m_tool->id() != ToolId::Magnify) {
+        m_tool->id() != ToolId::Magnify && !selectBuilding) {
         const int h = handleAtWidget(ev->position());
         if (h >= 0) cur = resizeCursorForHandle(h);
     }
@@ -1353,8 +1454,10 @@ bool CanvasView::moveFloatingBy(const QPoint& delta) {
     pos.setX(qBound<qreal>(-m_floating.width() + 1, pos.x(), img.width()));
     pos.setY(qBound<qreal>(-m_floating.height() + 1, pos.y(), img.height()));
     if (pos == m_floatingPos) return false;
+    const QPointF step = pos - m_floatingPos;
     m_floatingPos = pos;
-    m_selection = QRectF(pos, QSizeF(m_floating.size()));
+    m_selectionPath.translate(step);
+    m_selection = m_selectionPath.boundingRect().normalized();
     emit selectionChanged();
     update();
     return true;
@@ -1372,7 +1475,8 @@ bool CanvasView::moveSelectionBoxBy(const QPoint& delta) {
     const QPointF topLeft(qBound<qreal>(0.0, m_selection.left() + delta.x(), maxX),
                           qBound<qreal>(0.0, m_selection.top() + delta.y(), maxY));
     if (topLeft == m_selection.topLeft()) return false;
-    setSelection(QRectF(topLeft, m_selection.size()));
+    setSelectionPath(m_selectionPath.translated(topLeft - m_selection.topLeft()),
+                     m_selectionIsPolygon);
     return true;
 }
 
@@ -1428,7 +1532,7 @@ void CanvasView::keyReleaseEvent(QKeyEvent* ev) {
 void CanvasView::contextMenuEvent(QContextMenuEvent* ev) {
     // Only inside a selection, matching how the rest of the app treats the
     // clipboard and transform actions.
-    if (m_hasSelection && m_selection.contains(toImage(ev->pos()))) {
+    if (m_hasSelection && selectionContains(toImage(ev->pos()))) {
         emit selectionContextRequested();
         ev->accept();
         return;
@@ -1607,15 +1711,24 @@ void CanvasView::drawWorkspace(QPainter& p) {
 }
 
 void CanvasView::drawSelectionOverlay(QPainter& p) {
-    QRectF sel;
-    if (m_makeSelection)
-        sel = m_selectLive;
-    else if (m_hasSelection)
-        sel = m_selection;
-    else
-        return;
+    if (!m_makeSelection && !m_hasSelection) return;
 
-    const QRectF w = fromImage(sel).adjusted(0.5, 0.5, -0.5, -0.5);
+    QPainterPath wpath;
+    bool rectangular = true;
+    if (m_makeSelection) {
+        const QRectF w = fromImage(m_selectLive).adjusted(0.5, 0.5, -0.5, -0.5);
+        wpath.addRect(w);
+    } else if (m_selectionIsPolygon) {
+        QTransform t;
+        t.translate(m_canvasOrigin.x(), m_canvasOrigin.y());
+        t.scale(m_zoom, m_zoom);
+        wpath = t.map(m_selectionPath);
+        rectangular = false;
+    } else {
+        const QRectF w = fromImage(m_selection).adjusted(0.5, 0.5, -0.5, -0.5);
+        wpath.addRect(w);
+    }
+
     QPen pen(Theme::tokens().selectionA, 1);
     pen.setCosmetic(true);
     QVector<qreal> dashes{5, 4};
@@ -1626,12 +1739,15 @@ void CanvasView::drawSelectionOverlay(QPainter& p) {
     QPen white(Theme::tokens().selectionB, 1);
     white.setCosmetic(true);
     p.setPen(white);
-    p.drawRect(w);
+    p.drawPath(wpath);
     pen.setDashOffset(m_dashOffset);
     p.setPen(pen);
-    p.drawRect(w);
+    p.drawPath(wpath);
 
-    // corner marks for the selection
+    if (!rectangular) return;
+
+    // corner marks for a rectangular selection
+    const QRectF w = wpath.boundingRect();
     const qreal hs = 4;
     const QColor sc = Theme::tokens().selectionB;
     p.setBrush(sc);

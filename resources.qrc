@@ -2,6 +2,8 @@
 <RCC version="1.0">
 <qresource prefix="/">
     <file>assets/icons/select.svg</file>
+    <file>assets/icons/select-freeform.svg</file>
+    <file>assets/icons/select-magnetic.svg</file>
     <file>assets/icons/crop.svg</file>
     <file>assets/icons/resize.svg</file>
     <file>assets/icons/flip-horizontal.svg</file>

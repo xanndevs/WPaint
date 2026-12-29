@@ -10,6 +10,7 @@
 #include <QFontComboBox>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLineF>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPushButton>
@@ -268,12 +269,18 @@ public:
     void mousePress(CanvasView* c, QMouseEvent* ev) override {
         if (ev->button() != Qt::LeftButton) return;
         const QPointF img = c->toImage(ev->position());
-        const bool ctrl = (ev->modifiers() & Qt::ControlModifier);
 
+        if (m_building == Building::Magnetic) {
+            addMagneticPoint(c, ev->position(), img, true);
+            return;
+        }
+        if (m_building == Building::Freeform) return;
+
+        const bool ctrl = (ev->modifiers() & Qt::ControlModifier);
         if (c->floatingActive() && !c->hasSelection())
             c->weldFloating();
 
-        if (c->hasSelection() && c->selection().contains(img) && !ctrl) {
+        if (c->hasSelection() && c->selectionContains(img) && !ctrl) {
             if (c->floatingActive()) {
                 c->beginFloatDrag(ev->position());
             } else {
@@ -284,14 +291,51 @@ public:
                 m_pressDragStarted = false;
                 m_pressWidget = ev->position();
             }
-        } else {
+            return;
+        }
+
+        const SelectionMode mode = c->selectionMode();
+        if (mode == SelectionMode::Rectangular) {
             if (c->floatingActive())
                 c->weldFloating();
             c->beginSelectionDrag(img);
+            return;
         }
+
+        c->bakeActiveObject();
+        if (c->floatingActive())
+            c->weldFloating();
+        c->clearSelection();
+        m_points.clear();
+        m_hover = img;
+        m_lastWidget = ev->position();
+        m_points.append(img);
+        if (mode == SelectionMode::Freeform) {
+            m_building = Building::Freeform;
+        } else {
+            m_building = Building::Magnetic;
+        }
+        c->requestRepaint();
     }
 
     void mouseMove(CanvasView* c, QMouseEvent* ev) override {
+        if (m_building == Building::Freeform) {
+            if (!(ev->buttons() & Qt::LeftButton)) return;
+            const qreal travel = std::hypot(ev->position().x() - m_lastWidget.x(),
+                                            ev->position().y() - m_lastWidget.y());
+            if (travel < 2.0) return;
+            m_lastWidget = ev->position();
+            if (m_points.size() < 4096)
+                m_points.append(c->toImage(ev->position()));
+            c->requestRepaint();
+            return;
+        }
+        if (m_building == Building::Magnetic) {
+            m_hover = c->toImage(ev->position());
+            c->requestRepaint();
+            return;
+        }
+
         if (!(ev->buttons() & Qt::LeftButton)) return;
         if (c->isFloatDragging()) {
             c->moveFloatDrag(ev->position());
@@ -304,24 +348,108 @@ public:
             }
             if (c->isFloatDragging())
                 c->moveFloatDrag(ev->position());
-        } else {
+        } else if (c->selectionMode() == SelectionMode::Rectangular) {
             c->updateSelectionDrag(c->toImage(ev->position()));
         }
     }
 
     void mouseRelease(CanvasView* c, QMouseEvent* ev) override {
         if (ev->button() != Qt::LeftButton) return;
+        if (m_building == Building::Freeform) {
+            const QPointF img = c->toImage(ev->position());
+            if (m_points.isEmpty() || QLineF(m_points.last(), img).length() > 0.1)
+                m_points.append(img);
+            finishPolygon(c);
+            return;
+        }
+        if (m_building == Building::Magnetic) return;
         if (c->isFloatDragging()) {
             c->endFloatDrag();
-        } else if (!m_pressInsideSelection) {
+        } else if (!m_pressInsideSelection &&
+                   c->selectionMode() == SelectionMode::Rectangular) {
             c->endSelectionDrag();
         }
         m_pressInsideSelection = false;
         m_pressDragStarted = false;
     }
 
+    void mouseDoubleClick(CanvasView* c, QMouseEvent* ev) override {
+        if (ev->button() != Qt::LeftButton) return;
+        if (m_building == Building::Magnetic) {
+            const QPointF img = c->toImage(ev->position());
+            if (m_points.isEmpty() ||
+                QLineF(c->fromImage(m_points.last()), ev->position()).length() > 4.0)
+                m_points.append(img);
+            if (m_points.size() >= 3)
+                finishPolygon(c);
+            else
+                c->requestRepaint();
+        }
+    }
+
+    void onDeactivate(CanvasView* c) override {
+        if (m_building != Building::None) {
+            if (m_points.size() >= 3)
+                finishPolygon(c);
+            else
+                cancelBuilding(c);
+        }
+    }
+
+    void paintOverlay(QPainter& p, CanvasView* c) const override {
+        if (m_building == Building::None || m_points.isEmpty()) return;
+        p.save();
+        p.setRenderHint(QPainter::Antialiasing, true);
+        p.setBrush(Qt::NoBrush);
+
+        QPen under(Theme::tokens().selectionB, 1);
+        under.setCosmetic(true);
+        QPen accent(Theme::tokens().selectionA, 1);
+        accent.setCosmetic(true);
+        QPen dashed = accent;
+        QVector<qreal> dashes{5, 4};
+        dashed.setDashPattern(dashes);
+        dashed.setDashOffset(c->marqueeOffset());
+
+        auto drawSegment = [&](const QPointF& a, const QPointF& b, const QPen& pen) {
+            p.setPen(under);
+            p.drawLine(a, b);
+            p.setPen(pen);
+            p.drawLine(a, b);
+        };
+
+        if (m_building == Building::Freeform) {
+            for (int i = 1; i < m_points.size(); ++i)
+                drawSegment(m_points.at(i - 1), m_points.at(i), dashed);
+        } else {
+            for (int i = 1; i < m_points.size(); ++i)
+                drawSegment(m_points.at(i - 1), m_points.at(i), accent);
+            if (!m_hover.isNull() || !m_points.isEmpty())
+                drawSegment(m_points.last(), m_hover, dashed);
+            if (m_points.size() >= 2)
+                drawSegment(m_hover, m_points.first(), dashed);
+        }
+
+        const qreal scale = qMax<qreal>(0.01, c->zoom());
+        const qreal r = 4.0 / scale;
+        for (int i = 0; i < m_points.size(); ++i) {
+            const bool first = i == 0;
+            const qreal rr = first ? r * 1.35 : r;
+            const QPointF pt = m_points.at(i);
+            p.setPen(QPen(Theme::tokens().selectionA, 1.5));
+            p.setBrush(Theme::tokens().selectionB);
+            p.drawEllipse(pt, rr, rr);
+        }
+        p.restore();
+    }
+
     void keyPress(CanvasView* c, QKeyEvent* ev) override {
         if (ev->key() == Qt::Key_Escape) {
+            if (m_building != Building::None) {
+                cancelBuilding(c);
+                ev->accept();
+                return;
+            }
             m_pressInsideSelection = false;
             m_pressDragStarted = false;
             if (c->floatingActive())
@@ -331,13 +459,96 @@ public:
             else
                 c->clearSelection();
             ev->accept();
+            return;
+        }
+        if (m_building == Building::Magnetic) {
+            if (ev->key() == Qt::Key_Return || ev->key() == Qt::Key_Enter) {
+                if (m_points.size() >= 3)
+                    finishPolygon(c);
+                else
+                    cancelBuilding(c);
+                ev->accept();
+                return;
+            }
+            if (ev->key() == Qt::Key_Backspace) {
+                if (!m_points.isEmpty())
+                    m_points.removeLast();
+                if (m_points.isEmpty())
+                    m_building = Building::None;
+                c->requestRepaint();
+                ev->accept();
+                return;
+            }
         }
     }
 
+    Qt::MouseButton gestureButton() const override {
+        return m_building != Building::None ? Qt::LeftButton : Qt::NoButton;
+    }
+
+    bool cancelGesture(CanvasView* c) override {
+        if (m_building == Building::None) return false;
+        cancelBuilding(c);
+        return true;
+    }
+
 private:
+    enum class Building { None, Freeform, Magnetic };
+
+    qreal widgetDistance(CanvasView* c, const QPointF& imagePt,
+                         const QPointF& widgetPt) const {
+        return QLineF(c->fromImage(imagePt), widgetPt).length();
+    }
+
+    void addMagneticPoint(CanvasView* c, const QPointF& widgetPt,
+                          const QPointF& imgPt, bool allowFinish) {
+        if (!m_points.isEmpty()) {
+            const qreal firstDist = widgetDistance(c, m_points.first(), widgetPt);
+            if (allowFinish && m_points.size() >= 3 && firstDist <= 12.0) {
+                finishPolygon(c);
+                return;
+            }
+            if (firstDist <= 3.0 && m_points.size() < 3)
+                return;
+            if (widgetDistance(c, m_points.last(), widgetPt) <= 3.0) {
+                if (m_points.size() >= 3 && allowFinish)
+                    finishPolygon(c);
+                return;
+            }
+        }
+        m_points.append(imgPt);
+        m_hover = imgPt;
+        c->requestRepaint();
+    }
+
+    void resetBuilding() {
+        m_building = Building::None;
+        m_points.clear();
+        m_hover = QPointF();
+    }
+
+    void finishPolygon(CanvasView* c) {
+        const QVector<QPointF> pts = m_points;
+        resetBuilding();
+        if (pts.size() >= 3)
+            c->setSelectionPolygon(pts);
+        else
+            c->clearSelection();
+        c->requestRepaint();
+    }
+
+    void cancelBuilding(CanvasView* c) {
+        resetBuilding();
+        c->requestRepaint();
+    }
+
     bool m_pressInsideSelection = false;
     bool m_pressDragStarted = false;
     QPointF m_pressWidget;
+    Building m_building = Building::None;
+    QVector<QPointF> m_points;
+    QPointF m_hover;
+    QPointF m_lastWidget;
 };
 
 // =====================================================================

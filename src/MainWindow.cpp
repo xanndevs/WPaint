@@ -74,6 +74,28 @@ const QList<BrushStyle> kBrushStyles = {BrushStyle::Round, BrushStyle::Square,
 const QList<ShapeStyle> kShapeStyles = {ShapeStyle::Outline, ShapeStyle::Fill,
                                         ShapeStyle::OutlineFill};
 
+const QList<SelectionMode> kSelectionModes = {SelectionMode::Rectangular,
+                                              SelectionMode::Freeform,
+                                              SelectionMode::Magnetic};
+
+QString selectionModeName(SelectionMode m) {
+    switch (m) {
+    case SelectionMode::Rectangular: return QObject::tr("Rectangular");
+    case SelectionMode::Freeform: return QObject::tr("Freeform");
+    case SelectionMode::Magnetic: return QObject::tr("Magnetic");
+    }
+    return QString();
+}
+
+QString selectionModeIcon(SelectionMode m) {
+    switch (m) {
+    case SelectionMode::Rectangular: return QStringLiteral("select");
+    case SelectionMode::Freeform: return QStringLiteral("select-freeform");
+    case SelectionMode::Magnetic: return QStringLiteral("select-magnetic");
+    }
+    return QStringLiteral("select");
+}
+
 QString brushStyleName(BrushStyle s) {
     switch (s) {
     case BrushStyle::Round: return QObject::tr("Round");
@@ -1010,18 +1032,39 @@ void MainWindow::buildToolbar() {
 
     const auto& specs = ToolRegistry::specs();
 
-    // Selection: large standalone 2x button on the far left.
+    // Selection: one split button exactly like Shapes — the top body selects
+    // the tool (and lights blue), the bottom caret opens the mode menu.
     {
-        QList<QWidget*> c;
-auto* selBtn = toolButtonFor(ToolId::Select);
         const int big = 2 * Theme::tokens().toolbarBtn;
-        const int selIcon = 2 * 20;
-        selBtn->setProperty("wpBig", 1);
-        selBtn->setFixedSize(big, big);
-        Theme::setIcon(selBtn, ToolRegistry::spec(ToolId::Select).icon, selIcon);
-        selBtn->setIconSize(QSize(selIcon, selIcon));
-        c << selBtn;
-        bar->addWidget(toolCluster(tr("Selection"), c));
+        const int iconPx = 2 * 20;
+        m_selectionButton = new PopupButton(bar);
+        m_selectionButton->setObjectName("MenuButtonPopup");
+        m_selectionButton->setProperty("wpBig", 1);
+        m_selectionButton->setCheckable(true);
+        m_selectionButton->setPopupMode(QToolButton::DelayedPopup);
+        m_selectionButton->setToolTip(tr("Select"));
+        m_selectionButton->setFixedSize(big, big);
+        const SelectionMode initialMode = m_canvas->selectionMode();
+        Theme::setIcon(m_selectionButton, selectionModeIcon(initialMode), iconPx);
+        m_selectionButton->setIconSize(QSize(iconPx, iconPx));
+        connect(m_selectionButton, &QToolButton::clicked, this,
+                [this] { selectTool(ToolId::Select); });
+        QMenu* modeMenu = new QMenu(m_selectionButton);
+        Theme::noteMenuIcons(modeMenu);
+        QActionGroup* modeGrp = new QActionGroup(modeMenu);
+        modeGrp->setExclusive(true);
+        for (SelectionMode mode : kSelectionModes) {
+            QAction* a = modeMenu->addAction(Theme::icon(selectionModeIcon(mode), 18),
+                                             selectionModeName(mode));
+            modeGrp->addAction(a);
+            connect(a, &QAction::triggered, this,
+                    [this, mode] { applySelectionMode(mode); });
+        }
+        if (initialMode >= SelectionMode::Rectangular && initialMode <= SelectionMode::Magnetic)
+            modeGrp->actions().at(int(initialMode))->setChecked(true);
+        m_selectionButton->setMenu(modeMenu);
+        m_selectionModeMenu = modeMenu;
+        bar->addWidget(toolCluster(tr("Selection"), {m_selectionButton}));
     }
     bar->addWidget(divider());
 
@@ -1913,10 +1956,14 @@ void MainWindow::syncToolButtons() {
         // "nothing happened". This runs for every tool, not just the galleries.
         Theme::refreshIcon(b);
     }
-    // The brush and shape galleries are not in m_toolButtons (they are split
-    // buttons that pick a family, not a single tool), so they are synced by
-    // hand. Both go accent while their family owns the tool, so it is obvious
-    // which one is live.
+    // The selection, brush and shape galleries are not in m_toolButtons (they
+    // are split buttons that pick a family, not a single tool), so they are
+    // synced by hand. Each goes accent while its family owns the tool, so it is
+    // obvious which one is live.
+    if (m_selectionButton) {
+        m_selectionButton->setChecked(id == ToolId::Select);
+        Theme::refreshIcon(m_selectionButton);
+    }
     if (m_brushButton) {
         m_brushButton->setChecked(id == ToolId::Brush);
         Theme::refreshIcon(m_brushButton);
@@ -1940,6 +1987,20 @@ void MainWindow::applyShapeStyle(ShapeStyle style) {
     if (m_shapeStyleButton)
         Theme::setIcon(m_shapeStyleButton, shapeStyleModeIcon(style),
                        m_shapeStyleButton->iconSize().width());
+}
+
+void MainWindow::applySelectionMode(SelectionMode mode) {
+    m_canvas->setSelectionMode(mode);
+    if (m_selectionButton)
+        Theme::setIcon(m_selectionButton, selectionModeIcon(mode),
+                       m_selectionButton->iconSize().width());
+    if (m_selectionModeMenu) {
+        const QList<QAction*> actions = m_selectionModeMenu->actions();
+        const int idx = int(mode);
+        if (idx >= 0 && idx < actions.size())
+            actions.at(idx)->setChecked(true);
+    }
+    selectTool(ToolId::Select);
 }
 
 void MainWindow::applyBrushStyle(BrushStyle style) {
